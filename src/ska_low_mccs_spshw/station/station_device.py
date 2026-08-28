@@ -273,6 +273,17 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
     # Emitted whenever the health may have changed. Its value is unused.
     _health_report_outdated = Signal[None]()
 
+    # JSON value containing all the the health thresholds
+    HealthThresholds = device_property(
+        dtype=str,
+        doc=(
+            "The health theshholds are provided as a JSON string where"
+            "keys are the devices names and values are an array of"
+            "three values corresponding to the rollup thresholds"
+            ),
+        default_value="",
+    )
+        
     # ---------------
     # Initialisation
     # ---------------

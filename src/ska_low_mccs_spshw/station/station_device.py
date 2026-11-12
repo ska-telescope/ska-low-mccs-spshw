@@ -339,7 +339,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         # "attribute-defined-outside-init" etc. We still need to make sure that
         # `init_device` re-initialises any values defined in here.
 
-        self._health_state = HealthState.UNKNOWN
         self._health_report: str = ""
         # The reason and remedy of each source that is not OK, where the
         # source gives them: {source: {"reason": ..., "remedy": ...}}.
@@ -440,7 +439,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         self._obs_state_model = SpsStationObsStateModel(
             self.logger, self._update_obs_state
         )
-        self._health_state = HealthState.UNKNOWN  # InitCommand.do() does this too late.
         self.set_change_event("healthReport", True, True)
         self.set_archive_event("healthReport", True, True)
         self._health_timestamp = time.time()

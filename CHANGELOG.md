@@ -1,5 +1,11 @@
 # Version History
 
+## Unreleased
+
+* [SKB-1699] Bump TPM firmware used when BIOS version >= 1.0.0 from 12.0.0 to 13.1.0.
+* [SKB-1699] MccsTile does not send a global reference time to TPMs with firmware 13.0.0 or later, because that firmware fixes the global sync time to the TAI2000 epoch.
+* [SKB-1699] MccsTile `currentFrame` is now `DevLong64`, because firmware 13.0.0 counts frames from the TAI2000 epoch.
+
 ## 18.1.0
 
 * [SKB-1579] Optimisations and logs.

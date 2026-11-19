@@ -300,8 +300,7 @@ class SpsTangoTestHarness:
         wren_trl: str = "",
         logging_level: int = int(LoggingLevel.DEBUG),
         device_class: type[Device] | str = "ska_low_mccs_spshw.SpsStation",
-        health_pps_thresholds: str = "",
-        health_rollup_thresholds: str = "",
+        **kwargs, 
     ) -> None:
         """
         Set the SPS station Tango device in the test harness.
@@ -322,10 +321,8 @@ class SpsTangoTestHarness:
         :param device_class: The device class to use.
             This may be used to override the usual device class,
             for example with a patched subclass.
-        :param health_pps_thresholds: HealthPPSDelayThresholds
-            value to use in the tests.
-        :param health_rollup_thresholds: HealthRollupThresholds
-            value to use in tests.
+        :param kwargs: Extra Tango property values such as
+            HealthPPSDelayThresholds and HealthRollupThresholds.
         """
         self._tango_test_harness.add_device(
             get_sps_station_name(self._station_label),
@@ -347,8 +344,7 @@ class SpsTangoTestHarness:
             SdnGateway=sdn_gateway,
             CspIngestIp=csp_ingest_ip,
             LoggingLevelDefault=logging_level,
-            HealthPPSDelayThresholds=health_pps_thresholds,
-            HealthRollupThresholds=health_rollup_thresholds,
+            **kwargs,
         )
 
     def add_subrack_simulator(

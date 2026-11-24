@@ -15,6 +15,8 @@
 * [THORN-824] Remove runtime dependencies that SPSHW does not use, among them ska-low-mccs-daq, matplotlib, pyqt5, mongoengine and scapy.
 * [THORN-824] Update fastapi to 0.162.5, uvicorn to 0.54.0 and httpx to 0.28.1 to fix advisories.
 * [THORN-824] Update black to 26.10.1, pylint to 4.1.5, pytest to 9.1.1 and pytest-bdd to 7.3.0 to fix advisories.
+* [THORN-491] Added HealthPPSDelayThresholds and HealthRollupThresholds properties so that configuration is external to the code.  These are mandatory properties.
+
 
 ## 19.0.0
 
@@ -25,6 +27,7 @@
 * [SKB-1699] MccsTile `currentFrame` is now `DevLong64`, because firmware 13.0.0 counts frames from the TAI2000 epoch.
 * [SKB-1699] Update ska-low-mccs-daq from 9.0.3 to 10.2.2. Firmware 13.1.0 sends the 51-bit LMC SPEAD timestamp header, which DAQ 10.1.0 and later can decode. DAQ 9.0.3 logged "Unknown item 0x00001028" for every packet and lost correlator data.
 * [SKB-1699] The tile simulator now sends its station ID in the SPEAD headers. It used to send station 0, so DAQ 10.2.0 and later put `receivingDataForStation` in ALARM and reported FAILED health.
+
 
 ## 18.1.0
 

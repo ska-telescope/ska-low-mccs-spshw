@@ -971,7 +971,7 @@ class TileSimulator:
         "fpga2_alarm_threshold": 90.0,
     }
 
-    FIRMWARE_NAME = "tpm_firmware_10.0.0.bit"
+    FIRMWARE_NAME = "tpm_firmware_13.1.0.bit"
     FIRMWARE_LIST = [
         {"design": "tpm_test", "major": 1, "minor": 2, "build": 0, "time": ""},
         {"design": "tpm_test", "major": 1, "minor": 2, "build": 0, "time": ""},
@@ -3399,7 +3399,7 @@ class TileSimulator:
 
         :return: pointing delay in seconds
         """
-        return [self.get_pointing_delay(beam_idx) for beam_idx in range(8)]
+        return [self.get_pointing_delay(beam_idx) for beam_idx in range(48)]
 
     def get_pointing_delay(
         self: TileSimulator, beam_index: int

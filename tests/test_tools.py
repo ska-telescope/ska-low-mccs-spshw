@@ -1493,7 +1493,6 @@ class LRCManager:
                 f" value: {lrc_values['name']}"
             )
 
-    # pylint: disable = too-many-arguments
     def assert_command_finished(
         self,
         status: str | None = None,

@@ -46,7 +46,7 @@ from ska_low_mccs_spshw.tile import (
 from ska_low_mccs_spshw.tile import utils as tile_utils
 from ska_low_mccs_spshw.tile.tile_poll_management import TileLRCRequest, TileResponse
 from ska_low_mccs_spshw.tile.utils import LockTimeoutError, thread_run_delay_s
-from time_utils import str_from_float_epoch_utc_time
+from ska_low_mccs_spshw.time_utils import str_from_float_epoch_utc_time
 
 RFC_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
 

@@ -8,6 +8,9 @@
   * `DevShort` to `DevUShort`: `dsp_station_beamf_ddr_parity_error_count_fpga0`, `dsp_station_beamf_ddr_parity_error_count_fpga1`, `dsp_station_beamf_discarded_or_flagged_packet_count_fpga0` and `dsp_station_beamf_discarded_or_flagged_packet_count_fpga1`.
   * `DevShort` to `DevULong`: `io_udp_interface_crc_error_count_fpga0` and `io_udp_interface_crc_error_count_fpga1`.
   * `DevShort` spectrum to `DevULong` spectrum: `io_udp_interface_bip_error_count_fpga0`, `io_udp_interface_bip_error_count_fpga1`, `io_udp_interface_decode_error_count_fpga0` and `io_udp_interface_decode_error_count_fpga1`.
+* [THORN-824] Build a slim runtime image on ska-python 1.1.5.
+* [THORN-824] Remove runtime dependencies that SPSHW does not use, among them ska-low-mccs-daq, matplotlib, pyqt5, mongoengine and scapy.
+* [THORN-824] Update fastapi to 0.162.5, uvicorn to 0.54.0 and httpx to 0.28.1 to fix advisories.
 
 ## 19.0.0
 

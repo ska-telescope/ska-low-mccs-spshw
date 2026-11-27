@@ -11,6 +11,7 @@
 * [THORN-824] Build a slim runtime image on ska-python 1.1.5.
 * [THORN-824] Remove runtime dependencies that SPSHW does not use, among them ska-low-mccs-daq, matplotlib, pyqt5, mongoengine and scapy.
 * [THORN-824] Update fastapi to 0.162.5, uvicorn to 0.54.0 and httpx to 0.28.1 to fix advisories.
+* [THORN-824] Update black to 26.10.1, pylint to 4.1.5, pytest to 9.1.1 and pytest-bdd to 7.3.0 to fix advisories.
 
 ## 19.0.0
 

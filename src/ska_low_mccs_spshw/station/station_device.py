@@ -270,16 +270,11 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         default_value=2400,  # [ms]
     )
 
-<<<<<<< HEAD
     # Emitted whenever the health may have changed. Its value is unused.
     _health_report_outdated = Signal[None]()
 
-    # JSON value containing all the the health thresholds
-    HealthThresholds = device_property(
-=======
     # JSON value containing the health pps delay thresholds
     HealthPPSDelayThresholds = device_property(
->>>>>>> 39247b925 (THORN-491: Refactored to split out rollup and PPS delay settings)
         dtype=str,
         mandatory=True,
         doc=(
@@ -1043,24 +1038,26 @@ q
             self.push_archive_event("ppsDelaySpread", pps_delay_spread)
             self._health_model.update_state(pps_delay_spread=pps_delay_spread)
             # Check if pps_delay_spread is beyond thresholds, update health.
-            pps_degraded = self._health_thresholds["pps_delta_degraded"]
-            pps_failed = self._health_thresholds["pps_delta_failed"]
-            if pps_delay_spread > pps_failed:
-                pps_health = HealthState.FAILED
-            elif pps_delay_spread >= pps_degraded:
-                pps_health = HealthState.DEGRADED
+            pps_degraded_threshold = self._health_pps_delay_thresholds[
+                "pps_delta_degraded"
+            ]
+            pps_failed_threshold = self._health_pps_delay_thresholds["pps_delta_failed"]
+            if pps_delay_spread > pps_failed_threshold:
+                pps_health_state = HealthState.FAILED
+            elif pps_delay_spread >= pps_degraded_threshold:
+                pps_health_state = HealthState.DEGRADED
             else:
-                pps_health = HealthState.OK
+                pps_health_state = HealthState.OK
             pps_details = {
                 "reason": HealthDetailText.PPS_REASON.format(
                     spread=pps_delay_spread,
-                    degraded=pps_degraded,
-                    failed=pps_failed,
+                    degraded=pps_degraded_threshold,
+                    failed=pps_failed_threshold,
                     delays=state_change.get("synchronisedPpsDelays"),
                 ),
                 "remedy": HealthDetailText.PPS_REMEDY.value,
             }
-            self._rollup_health_changed("self", pps_health, pps_details)
+            self._rollup_health_changed("self", pps_health_state, pps_details)
 
         if "beamformerDaisyChainValid" in state_change:
             # None means the chain can no longer be verified (e.g. a tile's

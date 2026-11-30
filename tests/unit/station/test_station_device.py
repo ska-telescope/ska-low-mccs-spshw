@@ -18,7 +18,7 @@ import json
 import threading
 import time
 import unittest.mock
-from datetime import timedelta, timezone
+from datetime import timezone
 from logging import Logger
 from typing import Any, Callable, Iterator
 from unittest.mock import ANY, MagicMock, call, patch
@@ -26,7 +26,6 @@ from unittest.mock import ANY, MagicMock, call, patch
 import numpy as np
 import pytest
 import tango
-from astropy.utils import iers
 from ska_control_model import AdminMode, HealthState, ResultCode, TaskStatus
 from ska_control_model.health_rollup import health_report
 from ska_low_mccs_common.testing.mock import MockCallable
@@ -124,8 +123,6 @@ def change_event_callbacks_fixture() -> MockTangoEventCallbackGroup:
         "state",
         "outsideTemperature",
         "track_lrc_command",
-        "timeToFrameCounterWrap",
-        "globalReferenceTime",
         timeout=20.0,
     )
 
@@ -631,22 +628,6 @@ def test_Initialise(
     time.sleep(4)
     station_lrc_manager.assert_command_finished("COMPLETED")
 
-    # get total number of leap seconds
-    iers_table = iers.LeapSeconds.auto_open()
-    total_leap_seconds = max(iers_table["tai_utc"])
-
-    current_time = datetime.datetime.now()
-    midnight = current_time.replace(
-        hour=0,
-        minute=0,
-        second=0,
-        tzinfo=timezone.utc,
-    )
-    # The expected global reference time will be the last midnight in tai.
-    # To get this, take the current time, change hours/min/s to midnight, transform
-    # it to a posix value (number of seconds) then subtract the leap seconds.
-    expected_grt = int(np.floor(midnight.timestamp())) - int(total_leap_seconds)
-
     for i, tile in enumerate(mock_tile_device_proxies):
         last_tile = i == num_tiles - 1
         tile.Configure40GCore.assert_not_called()
@@ -655,14 +636,6 @@ def test_Initialise(
             "is_first": (i == 0),
             "is_last": (last_tile),
         }
-
-        assert tile.globalReferenceTime == station_device.globalReferenceTime
-        dt = datetime.datetime.strptime(
-            tile.globalReferenceTime, "%Y-%m-%dT%H:%M:%S.%fZ"
-        )
-        # Transform to Posix timestamp to match the expected_grt
-        ts = dt.replace(tzinfo=timezone.utc).timestamp()
-        assert int(np.ceil(ts)) == expected_grt
 
         tile.SetLmcDownload.assert_last_call(
             json.dumps(
@@ -3187,55 +3160,3 @@ def test_beamformer_flagged_count_health_rollup(
         True
     )
     change_event_callbacks["health_state"].assert_change_event(HealthState.OK)
-
-
-def test_frame_counter_wrap_timer(
-    station_device: SpsStation,
-    mock_tile_device_proxies: list[unittest.mock.Mock],
-    change_event_callbacks: MockTangoEventCallbackGroup,
-) -> None:
-    """
-    Test the timeToFrameCounterWrap attribute is updated correctly.
-
-    :param station_device: the SPS station Tango device under test.
-    :param mock_tile_device_proxies: mock tile proxies.
-    :param change_event_callbacks: dictionary of Tango change event callbacks.
-    """
-    station_device.subscribe_event(
-        "state",
-        EventType.CHANGE_EVENT,
-        change_event_callbacks["state"],
-    )
-    change_event_callbacks["state"].assert_change_event(DevState.DISABLE)
-
-    for mock in mock_tile_device_proxies:
-        mock.configure_mock(tileProgrammingState="Synchronised")
-
-    station_device.adminMode = AdminMode.ONLINE  # type: ignore[assignment]
-    change_event_callbacks["state"].assert_change_event(DevState.UNKNOWN)
-    change_event_callbacks["state"].assert_change_event(DevState.ON)
-
-    # Set the global reference time to one week ago
-    global_reference_dt = datetime.datetime.now(tz=timezone.utc) - timedelta(days=7)
-    setattr(
-        station_device,
-        "globalReferenceTime",
-        datetime.datetime.strftime(global_reference_dt, SpsStation.RFC_FORMAT),
-    )
-    time.sleep(1)
-
-    global_reference_time = getattr(station_device, "globalReferenceTime")
-    global_reference_dt = datetime.datetime.strptime(
-        global_reference_time, SpsStation.RFC_FORMAT
-    ).replace(tzinfo=timezone.utc)
-    expected_wrap_dt = global_reference_dt + timedelta(
-        seconds=SpsStation.FRAME_COUNTER_WRAP_PERIOD
-    )
-
-    expected_time_to_wrap = (
-        expected_wrap_dt - datetime.datetime.now(tz=timezone.utc)
-    ).total_seconds()
-
-    assert getattr(station_device, "timeToFrameCounterWrap") == pytest.approx(
-        expected_time_to_wrap, abs=1
-    )

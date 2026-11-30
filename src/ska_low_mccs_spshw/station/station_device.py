@@ -18,7 +18,7 @@ import json
 import sys
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from functools import wraps
 from typing import Any, Callable, Final, Iterator, Optional, Sequence, cast
 
@@ -38,12 +38,7 @@ from ska_low_mccs_common import MccsBaseDevice
 from ska_tango_base.faults import CmdNotAllowedError
 from ska_tango_base.long_running_commands import LRCReqType
 from ska_tango_base.obs import SKAObsDevice
-from ska_tango_base.software_bus import (
-    AttrSignal,
-    Signal,
-    attribute_from_signal,
-    listen_to_signal,
-)
+from ska_tango_base.software_bus import Signal, listen_to_signal
 from tango import AttrQuality
 from tango.server import attribute, command, device_property
 
@@ -230,8 +225,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
 
     DEFAULT_CSP_SRC_PORT: Final = 0xF0D0
     DEFAULT_CSP_DST_PORT: Final = 4660
-    RFC_FORMAT: Final = "%Y-%m-%dT%H:%M:%S.%fZ"
-    FRAME_COUNTER_WRAP_PERIOD: Final = 1187473  # 2^40 * 1.08 µs (13.74 days)
 
     # -----------------
     # Device Properties
@@ -296,9 +289,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         # attributes, thereby stopping the linters from complaining about
         # "attribute-defined-outside-init" etc. We still need to make sure that
         # `init_device` re-initialises any values defined in here.
-        self._frame_wrap_timer: threading.Timer | None = None
-        self._frame_wrap_timer_stop_event = threading.Event()
-        self._frame_wrap_timer_lock = threading.Lock()
 
         super().__init__(*args, **kwargs)
 
@@ -335,9 +325,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
             "wren": (1, 1, 1),
         }
         super().init_device()
-
-        self._frame_wrap_timer_stop_event.clear()  # In case of re-initialisation
-        self._start_frame_wrap_timer()
 
         self._is_calibrated = False
         self._build_state = sys.modules["ska_low_mccs_spshw"].__version_info__
@@ -436,11 +423,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         self._x_bandpass_data: np.ndarray = np.zeros(shape=(256, 512), dtype=float)
         # pylint: disable=attribute-defined-outside-init
         self._y_bandpass_data: np.ndarray = np.zeros(shape=(256, 512), dtype=float)
-
-    def delete_device(self: SpsStation) -> None:
-        """Do any necessary cleanup."""
-        self._stop_frame_wrap_timer()
-        super().delete_device()
 
     def create_component_manager(
         self: SpsStation,
@@ -1813,98 +1795,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         return self.component_manager.csp_source_port
 
     @attribute(
-        dtype="DevString",
-        label="Global Reference Time",
-        doc="Return the global FPGA synchronization time. (UTC)",
-    )
-    def globalReferenceTime(self: SpsStation) -> str:
-        """
-        Return the global FPGA synchronization time.
-
-        :return: the global synchronization time, in UTC format
-        """
-        return self.component_manager.global_reference_time
-
-    @globalReferenceTime.write  # type: ignore[no-redef]
-    def globalReferenceTime(self: SpsStation, reference_time: str) -> None:
-        """
-        Set the global global synchronization timestamp.
-
-        :param reference_time: the synchronization time, in ISO9660 format, or ""
-        :raises ValueError: if specified time not in ISO format or < TAI2000
-        """
-        #   tai_2000_epoch = int(AstropyTime('2000-01-01 00:00:00',
-        #                        scale='tai').unix) - extra_leap_seconds
-        tai_2000_epoch = 946684763
-        # check syntax and positive time.
-        # TODO Convert to astropy Time
-        try:
-            # time_ref = Time(reference_time, format="isot").unix
-            dt = datetime.strptime(reference_time, self.RFC_FORMAT)
-            time_ref = dt.replace(tzinfo=timezone.utc).timestamp()
-        except ValueError as error:
-            self.logger.error(f"Invalid ISO time: {error}")
-            raise ValueError(error) from error
-        time_ref = int(time_ref - (time_ref - tai_2000_epoch) % 864)
-        if time_ref < int(time.time()) - 864000:
-            raise ValueError("Reference time too old: more than 10 days")
-        self.component_manager.global_reference_time = (
-            # Time(time_ref, format="unix").isot + "Z"
-            datetime.strftime(
-                datetime.fromtimestamp(time_ref, tz=timezone.utc), self.RFC_FORMAT
-            )
-        )
-
-    def _start_frame_wrap_timer(self: SpsStation) -> None:
-        """Schedule the next update of the timeToFrameCounterWrap attribute."""
-        with self._frame_wrap_timer_lock:
-            if self._frame_wrap_timer_stop_event.is_set():
-                return
-            if self._frame_wrap_timer:
-                self._frame_wrap_timer.cancel()
-            self._frame_wrap_timer = threading.Timer(
-                1.0, self._update_time_to_frame_counter_wrap
-            )
-            self._frame_wrap_timer.daemon = True
-            self._frame_wrap_timer.start()
-
-    def _update_time_to_frame_counter_wrap(self: SpsStation) -> None:
-        if self._frame_wrap_timer_stop_event.is_set():
-            return
-        try:
-            if self.component_manager.global_reference_time:
-                global_reference_dt = datetime.strptime(
-                    self.component_manager.global_reference_time, self.RFC_FORMAT
-                ).replace(tzinfo=timezone.utc)
-                wrap_time = global_reference_dt + timedelta(
-                    seconds=self.FRAME_COUNTER_WRAP_PERIOD
-                )
-                delta = wrap_time - datetime.now(tz=timezone.utc)
-                self.time_to_frame_counter_wrap = delta.total_seconds()
-        except Exception:  # pylint: disable=broad-exception-caught
-            self.logger.exception("Error updating timeToFrameCounterWrap signal.")
-        finally:
-            self._start_frame_wrap_timer()
-
-    def _stop_frame_wrap_timer(self) -> None:
-        self._frame_wrap_timer_stop_event.set()
-        if self._frame_wrap_timer is not None:
-            with self._frame_wrap_timer_lock:
-                self._frame_wrap_timer.cancel()
-                self._frame_wrap_timer = None
-
-    time_to_frame_counter_wrap = AttrSignal[float]()
-    timeToFrameCounterWrap = attribute_from_signal(  # noqa: N815
-        time_to_frame_counter_wrap,
-        abs_change=1,
-        min_alarm=0,
-        min_warning=86400,  # 24 hours notice of wrap-around
-        label="Time to Frame Counter Wrap",
-        unit="Seconds",
-        doc="Number of seconds until the station's frame counter wraps around.",
-    )
-
-    @attribute(
         dtype="DevBoolean",
         label="Is Programmed",
         doc="Return a flag indicating whether of not the TPM boards are programmed. "
@@ -2611,10 +2501,9 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
 
     @stb.long_running_commands.long_running_command
     @stb.validators.validate_json_args
-    def ReInitialise(
+    def ReInitialise(  # pylint: disable=line-too-long
         self: SpsStation,
         start_bandpasses: Optional[bool] = None,
-        global_reference_time: Optional[str] = None,
     ) -> stb.type_hints.TaskFunctionType:
         """
         Reinitialise the station with overridable defaults.
@@ -2622,19 +2511,15 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         This runs the same sequence as Initialise, except that the tiles are
         re-initialised without reprogramming their FPGAs.
 
+        :param start_bandpasses: whether to start the bandpasses after initialisation
+            defaults to true. A json string adhering to the initialise schema:
+
+            .. literalinclude:: /../../src/ska_low_mccs_spshw/schemas/station/SpsStation_Initialise.json
+                    :language: json
+
         :return: A tuple containing a return code and a string
             message indicating status. The message is for
             information purpose only.
-
-        A json string adhering to the initialise schema:
-
-        :param start_bandpasses: whether to start the bandpasses after initialisation
-            defaults to true
-        :param global_reference_time: the global synchronization time, in ISO9660 format
-            or "" to use current time, defaults to ""
-
-        .. literalinclude:: /../../src/ska_low_mccs_spshw/schemas/station/SpsStation_Initialise.json
-            :language: json
 
         :example:
             >>> dp = tango.DeviceProxy("mccs/station/001")
@@ -2647,7 +2532,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         ) -> None:
             self.component_manager.initialise(
                 start_bandpasses,
-                global_reference_time,
                 force_reprogramming=False,
                 task_callback=task_callback,
                 task_abort_event=task_abort_event,

@@ -1,6 +1,6 @@
 # Version History
 
-## Unreleased
+## 19.0.0
 
 * [SKB-1699] Bump TPM firmware from 12.0.0 to 13.1.0. Drop support for TPMs with BIOS older than 1.0.0, which loaded firmware 10.0.0.
 * [SKB-1699] Remove the SpsStation and MccsTile `globalReferenceTime` attributes, and the `global_reference_time` arguments of SpsStation `ReInitialise` and MccsTile `StartAcquisition`. Firmware 13.0.0 and later counts frames from the TAI2000 epoch.

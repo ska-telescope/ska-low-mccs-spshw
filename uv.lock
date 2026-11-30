@@ -1997,7 +1997,7 @@ wheels = [
 
 [[package]]
 name = "ska-low-mccs-daq"
-version = "9.0.3"
+version = "10.2.2"
 source = { registry = "https://artefact.skao.int/repository/pypi-internal/simple" }
 dependencies = [
     { name = "getmac" },
@@ -2017,9 +2017,9 @@ dependencies = [
     { name = "ska-tango-base" },
     { name = "watchdog" },
 ]
-sdist = { url = "https://artefact.skao.int/repository/pypi-internal/packages/ska-low-mccs-daq/9.0.3/ska_low_mccs_daq-9.0.3.tar.gz", hash = "sha256:956907b299a17551c0e1055cee7d17949d3b4fdb5afa40b1a12d12b726f87369", size = 155115, upload-time = "2026-10-27T11:10:44.941Z" }
+sdist = { url = "https://artefact.skao.int/repository/pypi-internal/packages/ska-low-mccs-daq/10.2.2/ska_low_mccs_daq-10.2.2.tar.gz", hash = "sha256:b90c6389a7fc2108184e0dcb79d42b1215aaf1487ac2db4fb9d943ebf52b1215", size = 147307, upload-time = "2026-11-17T13:43:24.195Z" }
 wheels = [
-    { url = "https://artefact.skao.int/repository/pypi-internal/packages/ska-low-mccs-daq/9.0.3/ska_low_mccs_daq-9.0.3-py3-none-any.whl", hash = "sha256:ac949fd5caca0c8519e5cebfb327f342afae1215a6404711d2fe74fac05c203b", size = 201274, upload-time = "2026-10-27T11:10:44.769Z" },
+    { url = "https://artefact.skao.int/repository/pypi-internal/packages/ska-low-mccs-daq/10.2.2/ska_low_mccs_daq-10.2.2-py3-none-any.whl", hash = "sha256:0c4f6621c68cc6ab1fec048b76dab32a121279298a87cbe5e830681fdc2e073a", size = 193461, upload-time = "2026-11-17T13:43:23.814Z" },
 ]
 
 [[package]]
@@ -2160,7 +2160,7 @@ requires-dist = [
     { name = "semver", specifier = ">=3.0.4,<4.0.0" },
     { name = "ska-control-model", extras = ["health-rollup"], specifier = ">=1.4.0,<2.0.0" },
     { name = "ska-low-mccs-common", specifier = ">=4.10.1" },
-    { name = "ska-low-mccs-daq", specifier = ">=9.0.0,<10.0.0" },
+    { name = "ska-low-mccs-daq", specifier = ">=10.2.2,<11.0.0" },
     { name = "ska-low-sps-tpm-api", specifier = ">=5.3.1,<6.0.0" },
     { name = "ska-ser-skuid", specifier = ">=6.0.0,<7.0.0" },
     { name = "ska-ser-snmp", specifier = ">=0.6.1,<1.0.0" },

@@ -7,6 +7,7 @@
 * [SKB-1699] MccsTile always starts acquisition at the end of initialisation, so `On` and `Initialise` take a tile to `Synchronised`. SpsStation waits for all tiles to reach `Synchronised`.
 * [SKB-1699] Remove SpsStation `timeToFrameCounterWrap`. Firmware 13.0.0 counts frames from TAI2000 and does not wrap until about 2077.
 * [SKB-1699] MccsTile `currentFrame` is now `DevLong64`, because firmware 13.0.0 counts frames from the TAI2000 epoch.
+* [SKB-1699] Update ska-low-mccs-daq from 9.0.3 to 10.2.2. Firmware 13.1.0 sends the 51-bit LMC SPEAD timestamp header, which DAQ 10.1.0 and later can decode. DAQ 9.0.3 logged "Unknown item 0x00001028" for every packet and lost correlator data.
 
 ## 18.1.0
 

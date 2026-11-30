@@ -82,7 +82,7 @@ class SpeadDataSimulator:
         self._unix_epoch_time = int(time.time())
         self._timestamp = 0
         self._lmc_capture_mode = 0x6
-        self._station_id = 0
+        self.station_id = 0
         self._packet_payload_length = 1024
         self._data_type = np.uint16
 
@@ -349,7 +349,7 @@ class SpeadDataSimulator:
             | self._nof_ants_per_packet & 0xFF
         )
         lmc_tpm_info = (
-            1 << 63 | 0x2001 << 48 | tpm_id << 32 | self._station_id << 16 | fpga_id
+            1 << 63 | 0x2001 << 48 | tpm_id << 32 | self.station_id << 16 | fpga_id
         )
         sample_offset = 0 << 63 | 0x3300 << 48
 

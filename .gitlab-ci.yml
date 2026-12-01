@@ -75,9 +75,35 @@ docs-build:
   before_script:
   - apt-get update && apt-get install -y --no-install-recommends plantuml
 
+python-test:
+  artifacts:
+    paths:
+      - build/reports
+    reports:
+      junit: build/reports/unit-tests.xml
+      # Also shows line coverage in the MR diff view
+      coverage_report:
+        coverage_format: cobertura
+        path: build/reports/code-coverage.xml
+    when: always
+
 sonar-scan:
+  needs: ["python-test"]   # get the coverage artifacts explicitly
   script:
     - sonar-scanner -Dsonar.host.url="${SONAR_HOST_URL}" || echo "allowed to fail"
+  # Replaces the template's rules (GitLab does not merge arrays, so keep the `exists` check).
+  # Rules are evaluated top-down; the first match wins.
+  rules:
+    # Default branch: run automatically
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      exists:
+        - sonar-project.properties
+    # Any other branch, MR or tag: available as a manual job only.
+    # allow_failure: true so the pending manual job does not block the pipeline.
+    - exists:
+        - sonar-project.properties
+      when: manual
+      allow_failure: true
 
 deploy-staging:
   when: manual

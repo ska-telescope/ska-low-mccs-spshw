@@ -458,7 +458,8 @@ def health_status_1_8_0(pps_phase_window: int, **kwargs: Any) -> dict[str, Any]:
     health_status = default_health_status(pps_phase_window=pps_phase_window, **kwargs)
 
     slots = health_status["slots"]
-    slots["faults"] = {slot: False for slot in slots["on"]}
+    slots["faults"] = dict.fromkeys(slots["on"], False)
+    # slots["faults"] = {slot: False for slot in slots["on"]}
     slots["voltages_min"] = dict(slots["voltages"])
     slots["voltages_max"] = dict(slots["voltages"])
     slots["powers_max"] = dict(slots["powers"])

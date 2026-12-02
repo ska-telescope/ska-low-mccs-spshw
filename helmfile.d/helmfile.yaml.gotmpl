@@ -217,6 +217,17 @@ releases:
       - .deploy/helmfile.d/templates/spshw/ska-low-mccs-daq.yaml.gotmpl
       - .deploy/helmfile.d/templates/spshw/pdus.yaml.gotmpl
       - templates/wren-simulator.yaml.gotmpl
+      # Don't count the node's single GPU per DAQ pod. The pods keep
+      # runtimeClassName: nvidia, so they can still use the GPU, as they could
+      # before LOW-2103, but the scheduler no longer allocates it to only one pod.
+      # Nested under ska-low-mccs-daq, as the DAQ chart is a subchart here.
+      - ska-low-mccs-daq:
+          ska-tango-devices:
+            deviceServerTypes:
+              daq:
+                resources:
+                  limits:
+                    nvidia.com/gpu: 0
       - .deploy/helmfile.d/templates/helm-values.yaml.gotmpl
 
 {{- $_tango_host_provided := dig "platform" "cluster" "services" "tango-base" "tango-host" "" .Values}}

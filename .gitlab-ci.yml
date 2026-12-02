@@ -32,6 +32,7 @@ stages:
   - pages
   - scan
   - test-ral-low
+  - test-ral-4
 
 include:
   # OCI
@@ -196,6 +197,10 @@ ral-low-k8s-test:
     KUBE_NAMESPACE: 'ci-$CI_PROJECT_NAME-$CI_COMMIT_SHORT_SHA'
     K8S_HELMFILE_ENV: ral-2
     STATION_LABEL: stfc-ral-2
+    # Optional: pin the subrack and tile under test. When unset, the tests
+    # use the lowest-numbered subrack and tile of the station.
+    SUBRACK_ID: 2
+    TILE_ID: 10
     JUNITXML_REPORT_PATH: build/reports/ral-low-functional-tests.xml
     CUCUMBER_JSON_PATH: build/reports/ral-low-cucumber.json
     JSON_REPORT_PATH: build/reports/report.json
@@ -267,6 +272,42 @@ ral-low-stop-k8s:
     - make k8s-uninstall-chart
     - kubectl -n $KUBE_NAMESPACE delete pods,svc,daemonsets,deployments,replicasets,statefulsets,cronjobs,jobs,ingresses,configmaps --all
     - make k8s-delete-namespace
+
+# Functional tests against station stfc-ral-4. Shares the RAL hardware
+# resource group and calendar with the ral-2 jobs, so they never overlap.
+ral-4-k8s-test:
+  stage: test-ral-4
+  extends: ral-low-k8s-test
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+  environment:
+    name: test-ral-4/$CI_COMMIT_REF_SLUG
+    on_stop: ral-4-stop-k8s
+  variables:
+    K8S_HELMFILE_ENV: ral-4
+    STATION_LABEL: stfc-ral-4
+    # Clear the ral-2 pins: use the lowest-numbered subrack and tile of ral-4.
+    SUBRACK_ID: ""
+    TILE_ID: ""
+    JUNITXML_REPORT_PATH: build/reports/ral-4-functional-tests.xml
+    CUCUMBER_JSON_PATH: build/reports/ral-4-cucumber.json
+
+ral-4-stop-k8s:
+  stage: test-ral-4
+  extends: ral-low-stop-k8s
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+  needs:
+    - ral-4-k8s-test
+  environment:
+    name: test-ral-4/$CI_COMMIT_REF_SLUG
+    action: stop
+  variables:
+    K8S_HELMFILE_ENV: ral-4
 
 ral-low-self-check-test:
   stage: test-ral-low

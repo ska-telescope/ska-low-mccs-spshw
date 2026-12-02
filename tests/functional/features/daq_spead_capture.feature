@@ -21,7 +21,7 @@ Feature: Receiving SPEAD packets.
 
   @XTP-34316
   Scenario Outline: Sending SPEAD packets to be captured by DAQ
-    Given this test is running against station <expected_station>.
+    Given this test is running against a <deployment> station.
     And the DAQ is available
     And the DAQ has no consumers running
     And the Tile is available
@@ -31,10 +31,12 @@ Feature: Receiving SPEAD packets.
     When MccsTile sends <data_type> data type
     Then Daq receives data <daq_modes_of_interest>
 
+    # Hardware TPMs send burst channel data where the simulator sends
+    # integrated channel data, so the expected mode depends on deployment.
     Examples: modes of interest
-      | daq_modes_of_interest   | data_type | no_of_tiles | expected_station  |
-      | INTEGRATED_CHANNEL_DATA | channel   | 16          | real-daq-1        |
-      | CHANNEL_DATA            | channel   | 16          | stfc-ral-2 |
+      | daq_modes_of_interest   | data_type | no_of_tiles | deployment |
+      | INTEGRATED_CHANNEL_DATA | channel   | 16          | simulated  |
+      | CHANNEL_DATA            | channel   | 16          | hardware   |
 
 
 

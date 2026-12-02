@@ -225,18 +225,6 @@ def test_thresholds_written_to_match_db() -> None:
     """Run a test scenario that tests the tile device."""
 
 
-@given("an SPS deployment against a real context")
-def check_against_real_context(true_context: bool, station_label: str) -> None:
-    """
-    Skip the test if not in real context.
-
-    :param true_context: whether or not the current context is real.
-    :param station_label: Station to test against.
-    """
-    if not true_context:
-        pytest.skip("This test requires real context.")
-
-
 def _wait_for_tiles_synchronised(station_tiles: list[tango.DeviceProxy]) -> None:
     """
     Wait for each tile to reach the Synchronised programming state.

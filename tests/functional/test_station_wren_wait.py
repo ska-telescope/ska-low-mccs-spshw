@@ -24,6 +24,10 @@ def wren_trl_fixture() -> str:
     """
     Return the WREN TRL.
 
+    This is not station specific: a single WREN simulator is deployed for
+    testing, under a fixed name (helmfile.d/templates/wren-simulator.yaml.gotmpl).
+    Tests skip when it is not deployed.
+
     :returns: The WREN TRL
 
     """
@@ -57,19 +61,6 @@ def station_admin_fixture(station: tango.DeviceProxy) -> tango.DeviceProxy | Non
 
     """
     return wait_for_device(station.adm_name())
-
-
-@given("an SPS deployment against a real context")
-def check_against_real_context(true_context: bool, station_label: str) -> None:
-    """
-    Skip the test if not in real context.
-
-    :param true_context: whether or not the current context is real.
-    :param station_label: Station to test against.
-
-    """
-    if not true_context:
-        pytest.skip("This test requires real context.")
 
 
 @given("the WREN simulator is present")

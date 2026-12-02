@@ -76,35 +76,6 @@ _POLL_INTERVAL = 0.5
 _Found = TypeVar("_Found")
 
 
-@given(
-    parsers.cfparse("this test is running against station {expected_station}."),
-    target_fixture="station_name",
-)
-def station_context_fixture(
-    expected_station: str,
-    available_stations: list[str],
-    true_context: bool,
-) -> str:
-    """
-    Return the name of the station under test.
-
-    :param expected_station: the name of the station to test against.
-    :param available_stations: a list of available stations in the context
-        the test is running.
-    :param true_context: whether to test against an existing Tango deployment.
-
-    :return: the name of the station under test.
-    """
-    if not true_context:
-        pytest.skip("This needs to be run in a true-context")
-    if expected_station not in available_stations:
-        pytest.skip(
-            f"This test is designed for station {expected_station}. "
-            f"This is not one of the {available_stations=}."
-        )
-    return expected_station
-
-
 @pytest.fixture(name="station")
 def station_fixture(station_name: str) -> tango.DeviceProxy:
     """

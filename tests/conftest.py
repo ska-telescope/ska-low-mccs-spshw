@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import enum
 import logging
-import os
 from typing import Any, Callable, Iterator
 
 import pytest
@@ -623,12 +622,11 @@ def subrack_id_fixture() -> int:
     """
     Return the id of the subrack under test.
 
+    Functional tests override this to discover the subrack from the
+    station under test (see ``tests/functional/conftest.py``).
+
     :return: the id of the subrack under test.
     """
-    if os.getenv("STATION_LABEL") == "stfc-ral-2":
-        # This is not the most elegant solution,
-        # but, it is a single place we need to change.
-        return 2
     return 1
 
 

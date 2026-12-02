@@ -335,7 +335,7 @@ def ensure_subrack_fan_speed(
     subrack_device: tango.DeviceProxy,
     fan_number: list[int],
     change_event_callbacks: MockTangoEventCallbackGroup,
-    station_label: str,
+    hw_context: bool,
 ) -> None:
     """
     Ensure that the fan's speed is about 90% of its maximum.
@@ -345,12 +345,13 @@ def ensure_subrack_fan_speed(
         test.
     :param change_event_callbacks: dictionary of Tango change event
         callbacks with asynchrony support.
-    :param station_label: The station under test.
+    :param hw_context: whether the deployment is against real hardware.
     """
-    # The subrack at RAL appears to have different maximum fan speeds
-    # for each fan present. Fan2 also consistently reports 0rpm.
-    # Until this issue is clarified we skip checks on fan speed in RPM.
-    if station_label != "stfc-ral-2":
+    # Hardware subracks appear to have different maximum fan speeds
+    # for each fan present, and Fan2 has been seen to report 0rpm.
+    # Until this issue is clarified we only check fan speed in RPM
+    # against the simulator.
+    if not hw_context:
         fan_speeds_percent = list(subrack_device.subrackFanSpeedsPercent)
         for fan in fan_number:
             assert fan_speeds_percent[fan - 1] == pytest.approx(90.0)  # just checkin'
@@ -502,7 +503,7 @@ def check_subrack_fan_speed(
     subrack_device: tango.DeviceProxy,
     fan_number: list[int],
     change_event_callbacks: MockTangoEventCallbackGroup,
-    station_label: str,
+    hw_context: bool,
 ) -> None:
     """
     Check that the fan's speed becomes approximately 100% of its maximum.
@@ -512,12 +513,13 @@ def check_subrack_fan_speed(
         test.
     :param change_event_callbacks: dictionary of Tango change event
         callbacks with asynchrony support.
-    :param station_label: The station under test.
+    :param hw_context: whether the deployment is against real hardware.
     """
-    # The subrack at RAL appears to have different maximum fan speeds
-    # for each fan present. Fan2 also consistently reports 0rpm.
-    # Until this issue is clarified we skip checks on fan speed in RPM.
-    if station_label != "stfc-ral-2":
+    # Hardware subracks appear to have different maximum fan speeds
+    # for each fan present, and Fan2 has been seen to report 0rpm.
+    # Until this issue is clarified we only check fan speed in RPM
+    # against the simulator.
+    if not hw_context:
         fan_speeds_percent = list(subrack_device.subrackFanSpeedsPercent)
         for fan in fan_number:
             assert fan_speeds_percent[fan - 1] == pytest.approx(100.0)  # just checkin'

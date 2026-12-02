@@ -9,6 +9,8 @@ Feature: Test tile
         When the Tile data acquisition is started
         Then the Tile dropped packets is 0 after 30 seconds
 
+    # Needs real HW: a simulated TPM is built in init_device,
+    # so its state is reset by the dev_init this scenario performs.
     Scenario: Tile synchronised state recovered after dev_init
         Given an SPS deployment against HW
         And the SpsStation and tiles are ON

@@ -28,8 +28,11 @@ from tests.functional.conftest import (
     verify_bandpass_state,
 )
 from tests.harness import (
+    REAL_DAQ_STATION_LABEL,
+    get_bandpass_daq_name,
     get_lmc_daq_name,
     get_sps_station_name,
+    get_station_label,
     get_subrack_name,
     get_tile_name,
 )
@@ -45,47 +48,43 @@ RFC_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
 scenarios("./features/bandpass_monitor.feature")
 
 
+@pytest.fixture(name="station_label", scope="module")
+def station_label_fixture() -> str:
+    """
+    Return the name of the station under test.
+
+    These tests need a real DAQ, so when ``STATION_LABEL`` is unset
+    they target the CI station that has one.
+
+    :return: the name of the station under test.
+    """
+    return get_station_label(default=REAL_DAQ_STATION_LABEL)
+
+
 @given(
     "we have a target station",
     target_fixture="station_name",
 )
 def station_name_fixture(
-    station_label: str | None,
+    station_label: str,
     true_context: bool,
 ) -> str:
     """
     Return an available station to test against.
 
-    :param station_label: a fixture returning the station label passed
-        in from the environment.
+    :param station_label: the label of the station under test.
     :param true_context: whether to test against an existing Tango deployment
 
     :return: the station to test against.
     """
     if not true_context:
         pytest.skip("This needs to be run in a true-context")
-    station_name = station_label or "real-daq-1"
     try:
-        station = tango.DeviceProxy(get_sps_station_name(station_name))
+        station = tango.DeviceProxy(get_sps_station_name(station_label))
         station.ping()
     except tango.DevFailed as e:
         pytest.fail(f"Target station is not reachable {e}")
-    return station_name
-
-
-@pytest.fixture(name="station")
-def station_fixture(station_name: str, true_context: bool) -> tango.DeviceProxy | None:
-    """
-    Return a station proxy aligned with this module's station_name.
-
-    :param station_name: the station under test.
-    :param true_context: whether to test against an existing Tango deployment.
-
-    :return: a proxy to the station under test.
-    """
-    if not true_context:
-        return None
-    return tango.DeviceProxy(get_sps_station_name(station_name))
+    return station_label
 
 
 @pytest.fixture(name="daq_config")
@@ -130,7 +129,7 @@ def bandpass_daq_device_fixture(station_name: str) -> Generator:
 
     :yields: a ``tango.DeviceProxy`` to the DAQ device under test.
     """
-    yield tango.DeviceProxy(get_lmc_daq_name(station_name + "-bandpass"))
+    yield tango.DeviceProxy(get_bandpass_daq_name(station_name))
 
 
 @when("the bandpass DAQ is set ONLINE", target_fixture="bandpass_daq_device")
@@ -152,15 +151,16 @@ def set_daq_device_online_fixture(
 
 
 @given("the Tile is available", target_fixture="tile_device")
-def tile_device_fixture(station_name: str) -> Generator:
+def tile_device_fixture(station_name: str, tile_id: int) -> Generator:
     """
     Return a ``tango.DeviceProxy`` to the Tile device under test.
 
     :param station_name: the name of the station under test.
+    :param tile_id: the id of the tile used in this test.
 
     :yields: a ``tango.DeviceProxy`` to the Tile device under test.
     """
-    yield tango.DeviceProxy(get_tile_name(10, station_name))
+    yield tango.DeviceProxy(get_tile_name(tile_id, station_name))
 
 
 @given("the Subrack is available", target_fixture="subrack_device")

@@ -25,11 +25,30 @@ from tests.functional.conftest import (
     poll_until_consumers_stopped,
     poll_until_state_change,
 )
-from tests.harness import get_lmc_daq_name, get_subrack_name, get_tile_name
+from tests.harness import (
+    REAL_DAQ_STATION_LABEL,
+    get_lmc_daq_name,
+    get_station_label,
+    get_subrack_name,
+    get_tile_name,
+)
 
 from ..test_tools import retry_communication
 
 scenarios("./features/daq_spead_capture.feature")
+
+
+@pytest.fixture(name="station_label", scope="module")
+def station_label_fixture() -> str:
+    """
+    Return the name of the station under test.
+
+    These tests need a real DAQ, so when ``STATION_LABEL`` is unset
+    they target the CI station that has one.
+
+    :return: the name of the station under test.
+    """
+    return get_station_label(default=REAL_DAQ_STATION_LABEL)
 
 
 def wait_for_hdf5_file_count_increment(
@@ -73,35 +92,6 @@ def clear_hdf5_directory(hdf5_directory: str) -> None:
             os.remove(os.path.join(hdf5_directory, file_name))
 
 
-@given(
-    parsers.cfparse("this test is running against station {expected_station}."),
-    target_fixture="station_name",
-)
-def station_context_fixture(
-    expected_station: str,
-    available_stations: list[str],
-    true_context: bool,
-) -> str:
-    """
-    Return the name of the station under test.
-
-    :param available_stations: a list of available stations in the
-        context expected_station test is running.
-    :param expected_station: the name of the station to test against.
-    :param true_context: whether to test against an existing Tango deployment
-
-    :return: the name of the station under test
-    """
-    if not true_context:
-        pytest.skip("This needs to be run in a true-context")
-    if expected_station not in available_stations:
-        pytest.skip(
-            f"This test is designed for station {expected_station}. "
-            f"This is not one of the {available_stations=}."
-        )
-    return expected_station
-
-
 @given("the DAQ is available", target_fixture="daq_device")
 def daq_device_fixture(station_name: str) -> tango.DeviceProxy:
     """
@@ -115,15 +105,16 @@ def daq_device_fixture(station_name: str) -> tango.DeviceProxy:
 
 
 @given("the Tile is available", target_fixture="tile_device")
-def tile_device_fixture(station_name: str) -> str:
+def tile_device_fixture(station_name: str, tile_id: int) -> str:
     """
     Return a ``tango.DeviceProxy`` to the Tile device under test.
 
     :param station_name: the name of the station under test.
+    :param tile_id: the id of the tile used in this test.
 
     :return: a ``tango.DeviceProxy`` to the Tile device under test.
     """
-    return tango.DeviceProxy(get_tile_name(10, station_name))
+    return tango.DeviceProxy(get_tile_name(tile_id, station_name))
 
 
 @given("the Subrack is available", target_fixture="subrack_device")
@@ -257,13 +248,11 @@ def check_capture_integrated(
     change_event_callbacks: MockTangoEventCallbackGroup,
     get_hdf5_count: Callable,
     initial_hdf5_count: int,
-    station_name: str,
     daq_device: tango.DeviceProxy,
 ) -> None:
     """
     Confirm Daq has received the correct data.
 
-    :param station_name: the name of the station under test.
     :param change_event_callbacks: a dictionary of callables to be used as
         tango change event callbacks.
     :param initial_hdf5_count: the initial number of hdf5 files in directory.
@@ -281,13 +270,6 @@ def check_capture_integrated(
                 ("integrated_channel", Anything)
             )
         except AssertionError:
-            if station_name == "stfc-ral-2":
-                pytest.xfail(
-                    reason=(
-                        "There is a discrepancy between the simulator and hardware."
-                        " the hardware sends burst_channel."
-                    )
-                )
             pytest.fail("No integrated data received.")
         final_hdf5_count = wait_for_hdf5_file_count_increment(
             get_hdf5_count,

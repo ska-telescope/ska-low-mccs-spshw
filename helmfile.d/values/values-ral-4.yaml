@@ -29,7 +29,7 @@ helm_values:
         low-mccs/spsstation/stfc-ral-4:
           ParentTRL: ""
       MccsTile:
-        low-mccs/tile/stfc-ral-2-tpm25:
+        low-mccs/tile/stfc-ral-4-tpm25:
           HardwareVersion: v1.6.7a
           BiosVersion: 0.6.0
           PreAduFitted: [true, true]

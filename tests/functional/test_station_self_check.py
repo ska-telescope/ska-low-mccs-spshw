@@ -75,17 +75,6 @@ def test_station_self_check(stations_devices_exported: list[tango.DeviceProxy]) 
         device.adminmode = AdminMode.ONLINE
 
 
-@given("an SPS deployment against HW")
-def check_against_hardware(hw_context: bool) -> None:
-    """
-    Skip the test if not against HW.
-
-    :param hw_context: whether or not the current context is against real HW.
-    """
-    if not hw_context:
-        pytest.skip("This test requires real HW.")
-
-
 @given("the SpsStation is ON and in ENGINEERING mode")
 def check_spsstation_state(
     station: tango.DeviceProxy,

@@ -192,6 +192,18 @@ environments:
 
 ---
 
+{{- /*
+  In CI, wait for the deployment (including jobs) to be ready before
+  `helmfile sync` returns. Set here rather than as `helmfile sync` CLI flags
+  because the helmfile in the CI image does not support `--timeout`.
+*/}}
+{{- if has .Environment.Name (list "stfc-ci" "minikube-ci") }}
+helmDefaults:
+  wait: true
+  waitForJobs: true
+  timeout: 500  # seconds, passed to helm as --timeout
+{{- end }}
+
 repositories:
   - name: skao
     url: https://artefact.skao.int/repository/helm-internal

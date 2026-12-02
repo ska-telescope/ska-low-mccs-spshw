@@ -27,7 +27,8 @@ def wren_trl_fixture() -> str:
     :returns: The WREN TRL
 
     """
-    return "low-sat/whiterabbitsimulator/ci-1"
+    # The endnode deployed by helmfile.d/templates/wren-simulator.yaml.gotmpl
+    return "low-sat/wrsimulator/endnode"
 
 
 @pytest.fixture(name="wren")

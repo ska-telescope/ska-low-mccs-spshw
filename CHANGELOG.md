@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* [THORN-831] Fix WREN simulator deployment for testing
 * [THORN-793] Fix attribute converters to handle None
 
 ## 19.0.0

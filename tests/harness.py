@@ -2,6 +2,7 @@
 """This module provides a flexible test harness for testing Tango devices."""
 from __future__ import annotations
 
+import os
 import time
 import unittest.mock
 from types import TracebackType
@@ -16,6 +17,25 @@ if TYPE_CHECKING:
     from ska_low_mccs_spshw.subrack.subrack_simulator import SubrackSimulator
 
 DEFAULT_STATION_LABEL = "ci-1"  # station 1 of cluster "ci"
+# The CI deployment also has a station whose DAQs are real (not simulated).
+# DAQ-centric functional tests fall back to this one when no label is given.
+REAL_DAQ_STATION_LABEL = "real-daq-1"
+
+
+def get_station_label(default: str = DEFAULT_STATION_LABEL) -> str:
+    """
+    Return the label of the station under test.
+
+    The ``STATION_LABEL`` environment variable always takes precedence, so
+    that the whole test suite targets the same station. The default only
+    applies when it is unset, e.g. in the CI deployment, which hosts more
+    than one station.
+
+    :param default: the label to use when ``STATION_LABEL`` is not set.
+
+    :return: the label of the station under test.
+    """
+    return os.environ.get("STATION_LABEL") or default
 
 
 def get_facility_name() -> str:

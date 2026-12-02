@@ -23,7 +23,11 @@ from ska_control_model import AdminMode, HealthState
 from ska_tango_testing.mock.placeholders import Anything
 from ska_tango_testing.mock.tango import MockTangoEventCallbackGroup
 
-from tests.harness import get_sps_station_name
+from tests.harness import (
+    REAL_DAQ_STATION_LABEL,
+    get_sps_station_name,
+    get_station_label,
+)
 from tests.test_tools import tango_event_subscription
 
 scenarios("./features/health.feature")
@@ -191,45 +195,60 @@ def excluded_tile_attributes_fixture() -> list[str]:
     ] + [f"temperatures_adc{i}" for i in range(16)]
 
 
+@pytest.fixture(name="station_label", scope="module")
+def station_label_fixture() -> str:
+    """
+    Return the name of the station under test.
+
+    When ``STATION_LABEL`` is unset these tests target the CI station
+    with a real DAQ.
+
+    :return: the name of the station under test.
+    """
+    return get_station_label(default=REAL_DAQ_STATION_LABEL)
+
+
 @pytest.fixture(name="station_name")
-def station_name_fixture(true_context: bool) -> str:
+def station_name_fixture(true_context: bool, station_label: str) -> str:
     """
     Return the name of the station under test.
 
     :param true_context: whether to test against an existing Tango deployment
+    :param station_label: the label of the station under test.
 
     :return: the name of the station under test
     """
     if not true_context:
         pytest.skip("This needs to be run in a true-context")
-    return os.getenv("STATION_LABEL") or "real-daq-1"
+    return station_label
 
 
 @pytest.fixture(name="simulator_host")
-def simulator_host_fixture(subrack_id: int) -> str:
+def simulator_host_fixture(station_label: str, subrack_id: int) -> str:
     """
     Get the subrack simulator host name.
 
+    :param station_label: the label of the station under test.
     :param subrack_id: the ID number of the subrack in the station.
 
     :returns: The subrack simulator host name.
 
     """
-    label = os.getenv("STATION_LABEL") or "real-daq-1"
-    return f"subrack-simulator-{label}-sr{subrack_id}"
+    return f"subrack-simulator-{station_label}-sr{subrack_id}"
 
 
 @pytest.fixture(name="simulator_port")
-def simulator_port_fixture(subrack_id: int) -> int:
+def simulator_port_fixture(station_label: str, subrack_id: int) -> int:
     """
     Get the simulator port from environment variables.
 
+    :param station_label: the label of the station under test.
     :param subrack_id: the ID number of the subrack in the station.
 
     :returns: The simulator port number.
 
     """
-    label = (os.getenv("STATION_LABEL") or "real-daq-1").upper().replace("-", "_")
+    label = station_label.upper().replace("-", "_")
     name = f"SUBRACK_SIMULATOR_{label}_SR{subrack_id}_SERVICE_PORT"
     port = os.getenv(name)
     if port is None:
@@ -317,13 +336,13 @@ def get_device_online(
 @then("the Station ppsDelays are corrected")
 def station_delays_corrected(
     station_devices: dict[str, list[tango.DeviceProxy]],
-    station_name: str,
+    hw_context: bool,
 ) -> None:
     """
     Correct the pps delays.
 
     :param station_devices: A fixture with the station devices.
-    :param station_name: the name of the station under test.
+    :param hw_context: whether the deployment is against real hardware.
     """
 
     def _wait_for_valid_pps_reading(timeout: float = 10.0) -> None:
@@ -362,8 +381,8 @@ def station_delays_corrected(
             reference = min(synchronised_delays)
             corrections = [int(d - reference) if d != 0 else 0 for d in delays]
             station.ppsDelayCorrections = corrections
-        if "ral" in station_name:
-            # Buggy TPMs at RAL cause wider ppsDelaySpread, so relax thresholds.
+        if hw_context:
+            # Real TPMs can have a wider ppsDelaySpread, so relax thresholds.
             station.healthThresholds = json.dumps(
                 {"pps_delta_degraded": 10, "pps_delta_failed": 14}
             )

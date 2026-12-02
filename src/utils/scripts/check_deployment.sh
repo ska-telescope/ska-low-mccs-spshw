@@ -12,6 +12,7 @@ namespace_has_pods() {
 namespaces=(
     "ral-2"
     "ral-2-and-4"
+    "ral-4"
     "ska-low-mccs-hw-tests"
 )
 

@@ -33,7 +33,7 @@ from ska_tango_testing.mock.placeholders import Anything
 from ska_tango_testing.mock.tango import MockTangoEventCallbackGroup
 
 from tests.functional.conftest import verify_bandpass_state
-from tests.harness import DEFAULT_STATION_LABEL, get_bandpass_daq_name
+from tests.harness import get_bandpass_daq_name
 from tests.test_tools import AttributeWaiter, wait_for_lrc_result
 
 RFC_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
@@ -228,30 +228,6 @@ def test_fanout_attribute_writes_reach_correct_tile() -> None:
 )
 def test_spsstation_attributes_report_off_tile() -> None:
     """Run a test scenario that tests the station device."""
-
-
-@given("an SPS deployment against HW")
-def check_against_hardware(hw_context: bool, station_label: str) -> None:
-    """
-    Skip the test if not against HW.
-
-    :param hw_context: whether or not the current context is against real HW.
-    :param station_label: Station to test against.
-    """
-    if not hw_context:
-        pytest.skip("This test requires real HW.")
-
-
-@given("an SPS deployment against a real context")
-def check_against_real_context(true_context: bool, station_label: str) -> None:
-    """
-    Skip the test if not in real context.
-
-    :param true_context: whether or not the current context is real.
-    :param station_label: Station to test against.
-    """
-    if not true_context:
-        pytest.skip("This test requires real context.")
 
 
 @given("the SpsStation is ON")
@@ -583,7 +559,7 @@ def all_tpms_directly_transition_to_synchronised_state(
 
 @pytest.fixture(name="bandpass_daq_device")
 def bandpass_daq_device_fixture(
-    station_label: str | None,
+    station_label: str,
 ) -> tango.DeviceProxy:
     """
     Return a proxy to the bandpass DAQ receiver device.
@@ -592,9 +568,7 @@ def bandpass_daq_device_fixture(
 
     :returns: a ``tango.DeviceProxy`` to the bandpass DAQ device.
     """
-    return tango.DeviceProxy(
-        get_bandpass_daq_name(station_label or DEFAULT_STATION_LABEL)
-    )
+    return tango.DeviceProxy(get_bandpass_daq_name(station_label))
 
 
 @then("the station becomes synchronised")

@@ -12,7 +12,7 @@ Feature: Acquiring correlator data for calibration.
   the requested number of correlator files for calibration.
 
   Scenario Outline: Acquiring data for calibration produces the requested correlator files
-    Given this test is running against station <expected_station>.
+    Given this test is running against a hardware station.
     And the DAQ is available
     And the SpsStation is synchronised
     When I acquire calibration data for channels <first_channel> to <last_channel>
@@ -20,11 +20,11 @@ Feature: Acquiring correlator data for calibration.
     And no tile is left transmitting data samples
 
     Examples: channels to acquire
-      | expected_station | first_channel | last_channel |
-      | stfc-ral-2       | 64            | 70           |
+      | first_channel | last_channel |
+      | 64            | 70           |
 
   Scenario Outline: A scan can be run while calibration data is being acquired
-    Given this test is running against station <expected_station>.
+    Given this test is running against a hardware station.
     And the DAQ is available
     And the SpsStation is synchronised
     When I acquire calibration data for channels <first_channel> to <last_channel>
@@ -34,5 +34,5 @@ Feature: Acquiring correlator data for calibration.
     And no tile is left transmitting data samples
 
     Examples: channels to acquire
-      | expected_station | first_channel | last_channel |
-      | stfc-ral-2       | 64            | 74           |
+      | first_channel | last_channel |
+      | 64            | 74           |

@@ -1,5 +1,9 @@
 # Version History
 
+## Unreleased
+
+* [THORN-357] `sonar-scan` now runs automatically on `main` only (manual elsewhere). Fixed the SonarQube config and applied some trivial code fixes for some issues found by sonarqube.
+
 ## 19.0.0
 
 * [SKB-1699] Bump TPM firmware from 12.0.0 to 13.1.0. Drop support for TPMs with BIOS older than 1.0.0, which loaded firmware 10.0.0.

@@ -543,6 +543,88 @@ HEALTH_ATTRIBUTE_CASES: list[tuple[str, list[str], Optional[Callable[[Any], Any]
     for name, path in HEALTH_ATTRIBUTE_PATHS.items()
 ]
 
+MAX_UINT16 = 2**16 - 1  # 65535
+MAX_UINT32 = 2**32 - 1  # 4294967295
+MAX_UINT32_PER_LANE = {f"lane{lane}": MAX_UINT32 for lane in range(4)}
+
+# (attribute_name, health_path, expected_dtype, raw_value, converter)
+UnsignedCounterCase = tuple[
+    str, list[str], tango.CmdArgType, Any, Optional[Callable[[Any], Any]]
+]
+
+
+def _per_fpga_cases(
+    health_path: list[str],
+    expected_dtype: tango.CmdArgType,
+    raw_value: Any,
+    converter: Optional[Callable[[Any], Any]] = None,
+) -> list[UnsignedCounterCase]:
+    """
+    Build one test case per FPGA for a monitoring point.
+
+    The attribute name is derived from the health path, e.g.
+    ``["io", "udp_interface", "crc_error_count"]`` produces
+    ``io_udp_interface_crc_error_count_fpga0`` and ``..._fpga1``.
+
+    :param health_path: the health-structure path, excluding the FPGA key.
+    :param expected_dtype: the Tango data type the attribute must have.
+    :param raw_value: the raw health-structure value to inject.
+    :param converter: the raw-to-attribute value converter, if any.
+
+    :return: a test case for each FPGA.
+    """
+
+    def attribute_name(fpga: int) -> str:
+        return f"{'_'.join(health_path)}_fpga{fpga}"
+
+    return [
+        (
+            attribute_name(fpga),
+            [*health_path, f"FPGA{fpga}"],
+            expected_dtype,
+            raw_value,
+            converter,
+        )
+        for fpga in (0, 1)
+    ]
+
+
+# Regression cases for counters backed by unsigned firmware registers that
+# previously overflowed as DevShort (maximum 32767).
+# Each case injects the register's maximum value.
+UNSIGNED_COUNTER_MAX_CASES: list[UnsignedCounterCase] = [
+    # 16-bit unsigned counters, exposed as DevUShort.
+    *_per_fpga_cases(
+        ["dsp", "station_beamf", "ddr_parity_error_count"],
+        tango.CmdArgType.DevUShort,
+        MAX_UINT16,
+    ),
+    *_per_fpga_cases(
+        ["dsp", "station_beamf", "discarded_or_flagged_packet_count"],
+        tango.CmdArgType.DevUShort,
+        MAX_UINT16,
+    ),
+    # 32-bit unsigned counters, exposed as DevULong.
+    *_per_fpga_cases(
+        ["io", "udp_interface", "crc_error_count"],
+        tango.CmdArgType.DevULong,
+        MAX_UINT32,
+    ),
+    # Per-lane 32-bit unsigned counters, exposed as a DevULong spectrum.
+    *_per_fpga_cases(
+        ["io", "udp_interface", "bip_error_count"],
+        tango.CmdArgType.DevULong,
+        MAX_UINT32_PER_LANE,
+        udp_error_count_to_list,
+    ),
+    *_per_fpga_cases(
+        ["io", "udp_interface", "decode_error_count"],
+        tango.CmdArgType.DevULong,
+        MAX_UINT32_PER_LANE,
+        udp_error_count_to_list,
+    ),
+]
+
 
 @pytest.fixture(name="change_event_callbacks")
 def change_event_callbacks_fixture() -> MockTangoEventCallbackGroup:
@@ -2349,6 +2431,76 @@ class TestMccsTile:
         assert _normalise_attribute_value(actual_updated) == _normalise_attribute_value(
             expected_value(copy.deepcopy(updated_raw))
         ), f"{attribute_name} value did not reflect the simulated update"
+
+    @pytest.mark.parametrize(
+        ("attribute_name", "health_path", "expected_dtype", "raw_value", "converter"),
+        UNSIGNED_COUNTER_MAX_CASES,
+        ids=[case[0] for case in UNSIGNED_COUNTER_MAX_CASES],
+    )
+    def test_unsigned_counter_attribute_at_max_value(
+        self: TestMccsTile,
+        on_tile_device: MccsDeviceProxy,
+        tile_simulator: TileSimulator,
+        attribute_name: str,
+        health_path: list[str],
+        expected_dtype: tango.CmdArgType,
+        raw_value: Any,
+        converter: Optional[Callable[[Any], Any]],
+        change_event_callbacks: MockTangoEventCallbackGroup,
+    ) -> None:
+        """
+        Test that unsigned counter attributes handle their firmware maximum.
+
+        These counters are backed by 16-bit or 32-bit unsigned firmware
+        registers. They were previously declared as ``DevShort``, which
+        overflowed at 32768. This checks the declared Tango type, and that
+        both change events and reads carry the register maximum unchanged.
+
+        :param on_tile_device: fixture that provides a
+            :py:class:`tango.DeviceProxy` to the device under test, in a
+            :py:class:`tango.test_context.DeviceTestContext`.
+        :param tile_simulator: the backend tile simulator. This is
+            what tile_device is observing.
+        :param attribute_name: the name of the Tango attribute under test.
+        :param health_path: the path to the monitoring point in the
+            backend simulator's health structure.
+        :param expected_dtype: the Tango data type the attribute must
+            be declared with.
+        :param raw_value: the raw health-structure value to inject.
+        :param converter: the function used to convert the raw value
+            into the attribute value, or ``None`` if it is unconverted.
+        :param change_event_callbacks: dictionary of Tango change event
+            callbacks with asynchrony support.
+        """
+        assert (
+            on_tile_device.get_attribute_config(attribute_name).data_type
+            == expected_dtype
+        )
+
+        # The simulator only reports discarded_or_flagged_packet_count
+        # for the last tile in the beamforming chain, so mark this tile as last.
+        tile_simulator.set_first_last_tile(False, True)
+
+        raw_copy = copy.deepcopy(raw_value)
+        expected = converter(raw_copy) if converter is not None else raw_copy
+
+        on_tile_device.subscribe_event(
+            attribute_name,
+            EventType.CHANGE_EVENT,
+            change_event_callbacks["attribute_state"],
+        )
+        change_event_callbacks["attribute_state"].assert_change_event(Anything)
+
+        tile_simulator.simulate_health_value(health_path, copy.deepcopy(raw_value))
+        change_event_callbacks["attribute_state"].assert_change_event(
+            _normalise_attribute_value(expected),
+            lookahead=20,
+            consume_nonmatches=True,
+        )
+
+        assert _normalise_attribute_value(
+            on_tile_device.read_attribute(attribute_name).value
+        ) == _normalise_attribute_value(expected)
 
     def test_bool_alarm_clears_when_tile_powers_off(
         self: TestMccsTile,

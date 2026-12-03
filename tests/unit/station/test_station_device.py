@@ -29,8 +29,9 @@ import tango
 from ska_control_model import AdminMode, HealthState, ResultCode, TaskStatus
 from ska_control_model.health_rollup import health_report
 from ska_low_mccs_common.testing.mock import MockCallable
+from ska_tango_testing.mock.placeholders import Anything
 from ska_tango_testing.mock.tango import MockTangoEventCallbackGroup
-from tango import DeviceProxy, DevState, EventType
+from tango import AttrQuality, DeviceProxy, DevState, EventType
 
 from ska_low_mccs_spshw.station import SpsStation
 from ska_low_mccs_spshw.station.station_device import (
@@ -3160,3 +3161,58 @@ def test_beamformer_flagged_count_health_rollup(
         True
     )
     change_event_callbacks["health_state"].assert_change_event(HealthState.OK)
+
+
+def test_pointing_delays_timestamp(
+    on_station_device: SpsStation,
+    mock_tile_device_proxies: list[unittest.mock.Mock],
+    change_event_callbacks: MockTangoEventCallbackGroup,
+) -> None:
+    """
+    Test that pointingDelays carries the newest tile load time as its timestamp.
+
+    Each tile stamps its pointing delays with the time they load at. The
+    station brings every tile's delays to the newest of those times, and
+    publishes them with that time and ATTR_VALID quality.
+
+    :param on_station_device: the SPS station Tango device under test.
+    :param mock_tile_device_proxies: mock tile proxies that have been configured with
+        the required tile behaviours.
+    :param change_event_callbacks: dictionary of Tango change event
+        callbacks with asynchrony support.
+    """
+    on_station_device.subscribe_event(
+        "pointingDelays",
+        EventType.CHANGE_EVENT,
+        change_event_callbacks["attribute_change"],
+    )
+    # Discard the initial value pushed on subscription.
+    change_event_callbacks["attribute_change"].assert_against_call()
+
+    def next_event_at(timestamp: float) -> tango.EventData:
+        # Tile bootstrap events arrive too, so look ahead for the wanted one.
+        for _ in range(20):
+            event = change_event_callbacks["attribute_change"].assert_change_event(
+                Anything
+            )["call_args"][0]
+            if event.attr_value.time.totime() == pytest.approx(timestamp):
+                return event
+        raise AssertionError(f"No pointingDelays event at {timestamp}")
+
+    load_time = 1_900_000_000.0
+    for tile in mock_tile_device_proxies:
+        tile.pointingDelays = (np.zeros((48, 32)), load_time, AttrQuality.ATTR_VALID)
+    event = next_event_at(load_time)
+    assert event.attr_value.quality == AttrQuality.ATTR_VALID
+
+    # Tile 0 moves on to the next delay set before the others.
+    mock_tile_device_proxies[0].pointingDelays = (
+        np.zeros((48, 32)),
+        load_time + 5.0,
+        AttrQuality.ATTR_VALID,
+    )
+    event = next_event_at(load_time + 5.0)
+    assert event.attr_value.quality == AttrQuality.ATTR_VALID
+    reading = on_station_device.read_attribute("pointingDelays")
+    assert reading.time.totime() == pytest.approx(load_time + 5.0)
+    assert reading.quality == AttrQuality.ATTR_VALID

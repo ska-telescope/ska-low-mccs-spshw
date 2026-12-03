@@ -2138,6 +2138,29 @@ def test_reinitialise_tiles_progress_callbacks(
     assert progress_calls == expected_progress
 
 
+def _expected_eep_pointing_delays(
+    antenna_mapping: dict[int, dict[str, int]],
+    tile_delays: dict[int, np.ndarray],
+) -> np.ndarray:
+    """
+    Return the pointing delay readback that SpsStation should publish.
+
+    :param antenna_mapping: the station's antenna mapping, keyed by EEP.
+    :param tile_delays: the readback of each tile, by logical ID.
+
+    :return: the readback in EEP antenna order. Unmapped antennas are NaN.
+    """
+    expected = np.full((48, 512), np.nan)
+    for eep, mapping in antenna_mapping.items():
+        if mapping["tpm"] not in tile_delays:
+            continue
+        channel = mapping["tpm_y_channel"] // 2
+        tile = tile_delays[mapping["tpm"]]
+        expected[:, 2 * eep - 2] = tile[:, 2 * channel]
+        expected[:, 2 * eep - 1] = tile[:, 2 * channel + 1]
+    return expected
+
+
 def test_pointing_delays(
     communicating_station_component_manager: SpsStationComponentManager,
     callbacks: MockCallableGroup,
@@ -2145,7 +2168,7 @@ def test_pointing_delays(
     tile_initial_pointing_delays: np.ndarray,
 ) -> None:
     """
-    Test we record pointing delays correctly.
+    Test we publish pointing delays in EEP antenna order.
 
     :param communicating_station_component_manager: the SPS station component
         manager under test
@@ -2154,15 +2177,26 @@ def test_pointing_delays(
     :param tile_initial_pointing_delays: intial pointing delays the TPMs
         are mocked to have
     """
-    expected_call = {
-        tile_id: tile_initial_pointing_delays for tile_id in range(num_tiles)
-    }
-
-    # Large lookahead as this is only done once we got data for all TPMs
-    callbacks["component_state"].assert_call(
-        pointingdelays=expected_call,
-        lookahead=60,
+    antenna_mapping = communicating_station_component_manager._antenna_mapping
+    assert antenna_mapping != {}
+    expected = _expected_eep_pointing_delays(
+        antenna_mapping,
+        {tile_id: tile_initial_pointing_delays for tile_id in range(num_tiles)},
     )
+
+    # Each tile's delays are published as they arrive. Wait for the publish
+    # that holds every tile. Pointing delays are subscribed after every other
+    # tile attribute, so look far ahead.
+    for _ in range(num_tiles):
+        call = callbacks["component_state"].assert_call(
+            pointingdelaystimestamp=Anything,
+            pointingdelays=Anything,
+            lookahead=500,
+        )
+        published = call["call_kwargs"]["pointingdelays"]
+        if np.array_equal(np.isnan(published), np.isnan(expected)):
+            break
+    np.testing.assert_array_equal(published, expected)
 
 
 def test_pointing_delays_with_unsupported_beams_still_publishes(
@@ -2171,12 +2205,12 @@ def test_pointing_delays_with_unsupported_beams_still_publishes(
     num_tiles: int,
 ) -> None:
     """
-    Test that unsupported beams on one tile don't block publishing forever.
+    Test that unsupported beams on one tile don't block publishing.
 
     A tile on older firmware only supports 8 (of 48) beams, and reports
     NaN for the remaining, permanently-unsupported beam rows. This must
-    not prevent pointingdelays from ever being published for the rest of
-    the station, and must not prevent later rounds from publishing either.
+    not prevent pointingdelays from being published for the rest of
+    the station, in this round or later ones.
 
     Calls _on_tile_attribute_change directly without start_communicating() to
     avoid race conditions with background Tango subscription event threads.
@@ -2191,29 +2225,138 @@ def test_pointing_delays_with_unsupported_beams_still_publishes(
     old_firmware_delays = full_delays.copy()
     old_firmware_delays[8:] = np.nan
     old_firmware_tile = 0
-
-    def report_all_tiles() -> None:
-        for tile_id in range(num_tiles):
-            delays = (
-                old_firmware_delays if tile_id == old_firmware_tile else full_delays
-            )
-            station_component_manager._on_tile_attribute_change(
-                tile_id, "pointingDelays", delays, tango.AttrQuality.ATTR_VALID
-            )
-
-    expected_call = {
+    tile_delays = {
         tile_id: (old_firmware_delays if tile_id == old_firmware_tile else full_delays)
         for tile_id in range(num_tiles)
     }
+    expected = _expected_eep_pointing_delays(
+        station_component_manager._antenna_mapping, tile_delays
+    )
 
-    report_all_tiles()
-    callbacks["component_state"].assert_call(pointingdelays=expected_call)
+    for load_time in (1000.0, 1005.0):
+        for tile_id, delays in tile_delays.items():
+            station_component_manager._on_tile_attribute_change(
+                tile_id,
+                "pointingDelays",
+                delays,
+                tango.AttrQuality.ATTR_VALID,
+                event_timestamp=load_time,
+            )
+        for _ in range(num_tiles):
+            call = callbacks["component_state"].assert_call(
+                pointingdelaystimestamp=load_time, pointingdelays=Anything
+            )
+        np.testing.assert_array_equal(call["call_kwargs"]["pointingdelays"], expected)
 
-    # A second round with the same permanently-unsupported beams must also
-    # publish, rather than getting stuck forever waiting for those beams to
-    # stop being NaN.
-    report_all_tiles()
-    callbacks["component_state"].assert_call(pointingdelays=expected_call)
+
+def test_pointing_delays_moved_to_newest_load_time(
+    station_component_manager: SpsStationComponentManager,
+    callbacks: MockCallableGroup,
+    num_tiles: int,
+) -> None:
+    """
+    Test that every tile's delays are brought to the newest load time.
+
+    Tiles read back their delays at different times, so they can be on
+    different delay sets. The firmware applies delay + rate * (t - load_time),
+    so each tile's delays must be moved to the newest load time with its own
+    delay rates. Delay rates must not change. A tile with no readback is NaN.
+
+    :param station_component_manager: the SPS station component manager
+        under test
+    :param callbacks: dictionary of driver callbacks.
+    :param num_tiles: number of TPMs in the test.
+    """
+    _mark_tiles_established(station_component_manager, num_tiles)
+
+    def tile_delays(delay: float, rate: float) -> np.ndarray:
+        delays = np.empty((48, 32))
+        delays[:, 0::2] = delay
+        delays[:, 1::2] = rate
+        return delays
+
+    old = tile_delays(1e-9, 2e-11)
+    new = tile_delays(3e-9, 4e-11)
+    station_component_manager._on_tile_attribute_change(
+        0, "pointingDelays", old, tango.AttrQuality.ATTR_VALID, event_timestamp=1000.0
+    )
+    station_component_manager._on_tile_attribute_change(
+        1, "pointingDelays", new, tango.AttrQuality.ATTR_VALID, event_timestamp=1005.0
+    )
+    callbacks["component_state"].assert_call(
+        pointingdelaystimestamp=1000.0, pointingdelays=Anything
+    )
+    call = callbacks["component_state"].assert_call(
+        pointingdelaystimestamp=1005.0, pointingdelays=Anything
+    )
+    # Tile 0 is 5 s behind, so its delays move on by five times its rates.
+    expected = _expected_eep_pointing_delays(
+        station_component_manager._antenna_mapping,
+        {
+            0: tile_delays(1e-9 + 5 * 2e-11, 2e-11),
+            1: new,
+            **{tile: np.full((48, 32), np.nan) for tile in range(2, num_tiles)},
+        },
+    )
+    np.testing.assert_allclose(
+        call["call_kwargs"]["pointingdelays"], expected, rtol=1e-12, atol=0
+    )
+
+
+def test_pointing_delays_round_trip_to_eep_order(
+    station_component_manager: SpsStationComponentManager,
+) -> None:
+    """
+    Test that the readback reordering undoes the LoadPointingDelays reordering.
+
+    Delays go to the tiles in TPM order. If each tile reads back what it was
+    sent, the published readback must match the EEP ordered input.
+    Antennas on a tile that is not deployed must be NaN.
+
+    :param station_component_manager: the SPS station component manager
+        under test
+    """
+    deployed_tiles = [0, 1, 2]
+    beam_index = 3
+    channels = list(range(16))
+    random.shuffle(channels)
+    # Four tiles are mapped but tile 3 is not deployed.
+    station_component_manager._antenna_mapping = {
+        16 * tile
+        + position
+        + 1: {
+            "tpm": tile,
+            "tpm_y_channel": channel * 2,
+            "tpm_x_channel": channel * 2 + 1,
+            "delay": 0,
+        }
+        for tile in range(4)
+        for position, channel in enumerate(channels)
+    }
+    stub_proxies: dict[str, Any] = {
+        f"tile-{tile}": SimpleNamespace(_proxy=SimpleNamespace(logicalTileId=tile))
+        for tile in deployed_tiles
+    }
+    station_component_manager._tile_proxies = stub_proxies
+    eep_order_delays = [float(beam_index)] + [float(x) for x in range(1, 513)]
+
+    tile_arguments = station_component_manager._calculate_delays_per_tile(
+        eep_order_delays
+    )
+    # Each tile reads back its argument, without the beam index, on that beam.
+    readback = {}
+    for tile, argument in tile_arguments.items():
+        tile_readback = np.full((48, 32), np.nan)
+        tile_readback[beam_index] = argument[1:]
+        readback[tile] = tile_readback
+
+    published = station_component_manager._pointing_delays_to_eep_order(readback)
+
+    # Antennas 1 to 48 are on the deployed tiles. Each has 2 values.
+    np.testing.assert_array_equal(published[beam_index, :96], eep_order_delays[1:97])
+    assert np.isnan(published[beam_index, 96:]).all()
+    other_beams = np.delete(published, beam_index, axis=0)
+    assert np.isnan(other_beams).all()
 
 
 def _push_tile_attribute(

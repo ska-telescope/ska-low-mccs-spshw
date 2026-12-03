@@ -60,6 +60,16 @@ class TileTime:
         frame_epoch_time = self._ref_time + TileData.FRAME_PERIOD * frame_count
         return str_from_float_epoch_utc_time(frame_epoch_time)
 
+    def timestamp_from_frame(self: TileTime, frame_count: int) -> float:
+        """
+        Return the Unix time of a frame.
+
+        :param frame_count: Frame number expressed as a multiple of
+                256 channelised samples
+        :return: the Unix time of the frame, in seconds
+        """
+        return self._ref_time + TileData.FRAME_PERIOD * frame_count
+
     def frame_from_utc_time(self: TileTime, utc_time: str) -> int:
         """
         Return first frame after specified time.

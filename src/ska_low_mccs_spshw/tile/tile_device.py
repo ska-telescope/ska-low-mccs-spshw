@@ -5929,7 +5929,10 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
         archive_rel_change=0.01,
         write_to_signal=True,
         label="Pointing Delays",
-        doc="Get the pointing delays for all beams.",
+        doc=(
+            "Get the pointing delays for all beams. The timestamp is the time "
+            "the firmware loads them at, which may still be in the future."
+        ),
     )
 
     currentDraw = attribute_from_signal(

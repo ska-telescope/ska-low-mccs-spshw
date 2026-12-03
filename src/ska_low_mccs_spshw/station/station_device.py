@@ -313,6 +313,8 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         self._beamformer_table: Optional[list[int]] = None
         self._beamformer_regions: Optional[list[int]] = None
         self._hw_pointing_delays: np.ndarray = np.full((48, 512), np.nan)
+        # The time the delays are valid at, and whether every tile is on them.
+        self._hw_pointing_delays_timestamp = time.time()
 
     def init_device(self: SpsStation) -> None:
         """Initialise the device."""
@@ -1119,23 +1121,21 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
                 )
         pointing_delays = state_change.get("pointingdelays")
         if pointing_delays is not None:
-            for tile, delays in pointing_delays.items():
-                start = tile * 32
-                stop = start + 32
-                self._hw_pointing_delays[:, start:stop] = delays
-            event_time = time.time()
-            self.push_change_event(
-                "pointingDelays",
-                self._hw_pointing_delays,
-                event_time,
-                AttrQuality.ATTR_VALID,
+            # The component manager has already put these in EEP antenna order.
+            self._hw_pointing_delays = pointing_delays
+            # The time every tile's delays were brought to, or now if no tile
+            # has a load time yet.
+            load_time = state_change.get("pointingdelaystimestamp")
+            self._hw_pointing_delays_timestamp = (
+                time.time() if load_time is None else load_time
             )
-            self.push_archive_event(
-                "pointingDelays",
-                self._hw_pointing_delays,
-                event_time,
-                AttrQuality.ATTR_VALID,
-            )
+            for push_event in (self.push_change_event, self.push_archive_event):
+                push_event(
+                    "pointingDelays",
+                    self._hw_pointing_delays,
+                    self._hw_pointing_delays_timestamp,
+                    AttrQuality.ATTR_VALID,
+                )
 
     def _health_changed(self: SpsStation, health: HealthState) -> None:
         """
@@ -2361,18 +2361,39 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
 
     @attribute(
         dtype=(("DevFloat",),),
-        max_dim_x=512,  # 16 tiles * 32 (delay, delay rate per antenna)
+        max_dim_x=512,  # 256 antennas * (delay, delay rate)
         max_dim_y=48,  # Beams
         label="Pointing Delays",
-        doc="Read the last pointing delays received from hardware.",
+        doc=(
+            "Read the last pointing delays received from hardware, "
+            "in EEP antenna order."
+        ),
     )
-    def pointingDelays(self: SpsStation) -> np.ndarray:
+    def pointingDelays(
+        self: SpsStation,
+    ) -> tuple[np.ndarray, float, AttrQuality]:
         """
         Read the last pointing delays received from HW.
 
-        :return: the last pointing delays received from HW.
+        Each row is a beam. The columns use the same EEP antenna order as the
+        LoadPointingDelays argument, without the beam index. Antenna eep owns
+        columns 2*(eep-1) and 2*(eep-1)+1, which hold its delay and delay rate.
+        An antenna with no mapping is NaN.
+
+        The readback is the delay table staged in each tile, which tiles read
+        at different times. The firmware applies each delay as
+        delay + delay_rate * (t - load_time), so each tile's delays are brought
+        to the newest load time of any tile. That time is the timestamp, and it
+        may still be in the future. A tile with no readback yet is NaN.
+
+        :return: the last pointing delays received from HW, their timestamp,
+            and their quality.
         """
-        return self._hw_pointing_delays
+        return (
+            self._hw_pointing_delays,
+            self._hw_pointing_delays_timestamp,
+            AttrQuality.ATTR_VALID,
+        )
 
     # -------------
     # Slow Commands

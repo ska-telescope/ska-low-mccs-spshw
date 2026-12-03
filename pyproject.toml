@@ -10,7 +10,7 @@ dependencies = [
     "scipy >= 1.11.2, <2.0.0",
     "ska-control-model[health_rollup] >= 1.4.0, <2.0.0",
     "ska-tango-base >= 1.6.1, < 2.0.0",
-    "ska-low-mccs-common>=4.10.1",
+    "ska-low-mccs-common @ git+https://gitlab.com/ska-telescope/mccs/ska-low-mccs-common.git@thorn-494",
     "ska-low-mccs-daq >= 10.2.2, <11.0.0",
     "ska-telmodel-client>=1.31.0,<2.0.0",
     "ska-ser-skuid >= 6.0.0, <7.0.0",

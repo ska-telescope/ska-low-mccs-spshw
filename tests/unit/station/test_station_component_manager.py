@@ -136,9 +136,6 @@ def callbacks_fixture() -> MockCallableGroup:
         "communication_status",
         "component_state",
         "task",
-        "tile_health",
-        "subrack_health",
-        "wren_health",
         timeout=15.0,
     )
 
@@ -220,16 +217,12 @@ def station_component_manager_fixture(
         None,  # channeliser_rounding
         4,  # csp_rounding
         antenna_uri,
-        True,  # whether or not to start bandpasses in initialise
         5,  # Bandpass integration time
         True,  # wren_health_check_fail_on_timeout
         120,  # wren_health_check_timeout
         logger,
         callbacks["communication_status"],
         callbacks["component_state"],
-        callbacks["tile_health"],
-        callbacks["subrack_health"],
-        callbacks["wren_health"],
         tile_group=_mock_group("station-1-tiles", tile_fqdns),
     )
     # Patching through our self check manager basic tests.
@@ -1002,7 +995,6 @@ def test_route_data_sends_channelised_data_to_calibration_daq_when_available(
     )
     station_component_manager._bandpass_daq_proxy = None
     station_component_manager._lmc_integrated_mode_locked = True
-    station_component_manager._start_bandpasses_in_initialise = False
 
     set_lmc_download = unittest.mock.Mock(return_value=([ResultCode.OK], [""]))
     monkeypatch.setattr(station_component_manager, "set_lmc_download", set_lmc_download)
@@ -1012,7 +1004,7 @@ def test_route_data_sends_channelised_data_to_calibration_daq_when_available(
         unittest.mock.Mock(return_value=([ResultCode.OK], [""])),
     )
 
-    result_code, _ = station_component_manager._route_data()
+    result_code, _ = station_component_manager._route_data(start_bandpasses=False)
 
     assert result_code == ResultCode.OK
     assert station_component_manager._lmc_ip == "10.0.0.1"
@@ -1058,7 +1050,6 @@ def test_route_data_sends_only_default_data_to_lmc_daq_when_calibration_daq_unav
     station_component_manager._calibration_daq_proxy = None
     station_component_manager._bandpass_daq_proxy = None
     station_component_manager._lmc_integrated_mode_locked = True
-    station_component_manager._start_bandpasses_in_initialise = False
 
     set_lmc_download = unittest.mock.Mock(return_value=([ResultCode.OK], [""]))
     monkeypatch.setattr(station_component_manager, "set_lmc_download", set_lmc_download)
@@ -1068,7 +1059,7 @@ def test_route_data_sends_only_default_data_to_lmc_daq_when_calibration_daq_unav
         unittest.mock.Mock(return_value=([ResultCode.OK], [""])),
     )
 
-    result_code, _ = station_component_manager._route_data()
+    result_code, _ = station_component_manager._route_data(start_bandpasses=False)
 
     assert result_code == ResultCode.OK
     assert station_component_manager._lmc_ip == "10.0.0.1"

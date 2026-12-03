@@ -47,7 +47,6 @@ from ska_low_mccs_common.component import (
     MccsCommandProxy,
     MccsCompositeCommandProxy,
 )
-from ska_low_mccs_common.device_proxy import MccsDeviceProxy
 from ska_low_mccs_common.utils import UniqueQueue, lock_power_state, threadsafe
 from ska_tango_base.base import check_communicating
 from ska_tango_base.executor import TaskExecutorComponentManager
@@ -380,7 +379,6 @@ class _LMCDaqProxy(DeviceComponentManager):
     def __init__(
         self: _LMCDaqProxy,
         fqdn: str,
-        station_id: int,
         logger: logging.Logger,
         communication_state_changed_callback: Callable[[CommunicationStatus], None],
         component_state_changed_callback: Callable[[dict[str, Any]], None],
@@ -390,8 +388,6 @@ class _LMCDaqProxy(DeviceComponentManager):
         Initialise a new instance.
 
         :param fqdn: the FQDN of the device
-        :param station_id: the id of the station to which this daq
-            is to be assigned
         :param logger: the logger to be used by this object.
         :param component_state_changed_callback: callback to be
             called when the component state changes
@@ -402,7 +398,6 @@ class _LMCDaqProxy(DeviceComponentManager):
             called when the component state changes
         :param event_serialiser: the event serialiser to be used by this object
         """
-        self._station_id = station_id
         super().__init__(
             fqdn,
             logger,
@@ -416,30 +411,6 @@ class _LMCDaqProxy(DeviceComponentManager):
             **super().get_change_event_callbacks(),
             "dataReceivedResult": self._daq_data_callback,
         }
-
-    def _configure_station_id(self: _LMCDaqProxy) -> None:
-        assert self._proxy is not None
-        # TODO: This can be removed once production is on Daq  ^4.4.0
-        self.logger.warning(
-            "Configuring station ID on DAQ."
-            "Deprecation warning: This configuration step will be removed in "
-            "future versions as this is now done directly in Daq as of 4.4.0."
-        )
-        cfg = json.dumps({"station_id": self._station_id})
-        self._proxy.Configure(cfg)
-
-    def _device_state_changed(
-        self: _LMCDaqProxy,
-        event_name: str,
-        event_value: tango.DevState,
-        event_quality: tango.AttrQuality,
-    ) -> None:
-        if (
-            self._communication_state == CommunicationStatus.ESTABLISHED
-            and event_value == tango.DevState.ON
-        ):
-            self._configure_station_id()
-        super()._device_state_changed(event_name, event_value, event_quality)
 
     def _daq_data_callback(
         self: _LMCDaqProxy,
@@ -492,7 +463,6 @@ class _BandpassDaqProxy(DeviceComponentManager):
     def __init__(
         self: _BandpassDaqProxy,
         fqdn: str,
-        station_id: int,
         logger: logging.Logger,
         communication_state_changed_callback: Callable[[CommunicationStatus], None],
         component_state_changed_callback: Callable[[dict[str, Any]], None],
@@ -502,8 +472,6 @@ class _BandpassDaqProxy(DeviceComponentManager):
         Initialise a new instance.
 
         :param fqdn: the FQDN of the device
-        :param station_id: the id of the station to which this daq
-            is to be assigned
         :param logger: the logger to be used by this object.
         :param component_state_changed_callback: callback to be
             called when the component state changes
@@ -514,7 +482,6 @@ class _BandpassDaqProxy(DeviceComponentManager):
             called when the component state changes
         :param event_serialiser: the event serialiser to be used by this object
         """
-        self._station_id = station_id
         super().__init__(
             fqdn,
             logger,
@@ -529,30 +496,6 @@ class _BandpassDaqProxy(DeviceComponentManager):
             "xPolBandpass": self._daq_data_callback,
             "yPolBandpass": self._daq_data_callback,
         }
-
-    def _configure_station_id(self: _BandpassDaqProxy) -> None:
-        assert self._proxy is not None
-        # TODO: This can be removed once production is on Daq  ^4.4.0
-        self.logger.warning(
-            "Configuring station ID on DAQ."
-            "Deprecation warning: This configuration step will be removed in "
-            "future versions as this is now done directly in Daq as of 4.4.0."
-        )
-        cfg = json.dumps({"station_id": self._station_id})
-        self._proxy.Configure(cfg)
-
-    def _device_state_changed(
-        self: _BandpassDaqProxy,
-        event_name: str,
-        event_value: tango.DevState,
-        event_quality: tango.AttrQuality,
-    ) -> None:
-        if (
-            self._communication_state == CommunicationStatus.ESTABLISHED
-            and event_value == tango.DevState.ON
-        ):
-            self._configure_station_id()
-        super()._device_state_changed(event_name, event_value, event_quality)
 
     def _daq_data_callback(
         self: _BandpassDaqProxy,
@@ -706,16 +649,12 @@ class SpsStationComponentManager(
         channeliser_rounding: list[int] | None,
         csp_rounding: int,
         antenna_config_uri: Optional[list[str]],
-        start_bandpasses_in_initialise: bool,
         bandpass_integration_time: float,
         wren_health_check_fail_on_timeout: bool,
         wren_health_check_timeout: float,
         logger: logging.Logger,
         communication_state_changed_callback: Callable[[CommunicationStatus], None],
         component_state_changed_callback: Callable[..., None],
-        tile_health_changed_callback: Callable[[str, Optional[HealthState]], None],
-        subrack_health_changed_callback: Callable[[str, Optional[HealthState]], None],
-        wren_health_changed_callback: Callable[[str, Optional[HealthState]], None],
         tile_group: tango.Group,
         event_serialiser: Optional[EventSerialiser] = None,
     ) -> None:
@@ -751,8 +690,6 @@ class SpsStationComponentManager(
             Until it is updated to support a full list,
             we restrict this interface to one integer.
         :param antenna_config_uri: location of the antenna mapping file
-        :param start_bandpasses_in_initialise: whether to start bandpasses
-            in initialise.
         :param bandpass_integration_time: the integration time for channelised data
             capture started in initialise.
         :param wren_health_check_fail_on_timeout: Should initialise fail in
@@ -764,12 +701,6 @@ class SpsStationComponentManager(
             the component manager and its component changes
         :param component_state_changed_callback: callback to be
             called when the component state changes
-        :param tile_health_changed_callback: callback to be
-            called when a tile's health changed
-        :param subrack_health_changed_callback: callback to be
-            called when a subrack's health changed
-        :param wren_health_changed_callback: callback to be
-            called when a WREN's health changed
         :param event_serialiser: the event serialiser to be used by this object.
         :param tile_group: An optional injected group.
         """
@@ -786,19 +717,10 @@ class SpsStationComponentManager(
         self._wren_trl = wren_trl
         self._wren_health_check_fail_on_timeout = wren_health_check_fail_on_timeout
         self._wren_health_check_timeout = wren_health_check_timeout
-        self._start_bandpasses_in_initialise = start_bandpasses_in_initialise
         self._is_configured = False
-        self._on_called = False
-
-        self._device_communication_state_lock = threading.Lock()
-        self._communication_states = {
-            fqdn: CommunicationStatus.DISABLED
-            for fqdn in list(subrack_fqdns) + list(tile_fqdns)
-        }
 
         self._power_state_lock = threading.RLock()
         self._tile_power_states = {fqdn: PowerState.UNKNOWN for fqdn in tile_fqdns}
-        self._tile_id_mapping: dict[str, int] = {}  # Now obsolete?
         self._tile_fqdns = list(tile_fqdns)  # indexed by logical tile id
         # The latest healthReport of each tile and subrack, without values.
         self._sub_device_health_reports: dict[str, str] = {}
@@ -851,9 +773,6 @@ class SpsStationComponentManager(
                 self._on_tile_attribute_change,
                 event_serialiser=self._event_serialiser,
             )
-            # TODO: Extracting tile id from TRL of the form "low-mccs/tile/s8-1-tpm01"
-            # But this code should not be relying on assumptions about TRL structure
-            self._tile_id_mapping[tile_fqdn.split("-")[-1][3:]] = logical_tile_id
 
         self._tile_group = tile_group
 
@@ -868,13 +787,12 @@ class SpsStationComponentManager(
                 self._on_subrack_attribute_change,
                 event_serialiser=self._event_serialiser,
             )
-            for subrack_id, subrack_fqdn in enumerate(subrack_fqdns)
+            for subrack_fqdn in subrack_fqdns
         }
         if self._lmc_daq_trl:
             # TODO: Detect a bad daq trl.
             self._lmc_daq_proxy = _LMCDaqProxy(
                 self._lmc_daq_trl,
-                station_id,
                 logger,
                 functools.partial(
                     self._device_communication_state_changed, self._lmc_daq_trl
@@ -882,12 +800,10 @@ class SpsStationComponentManager(
                 functools.partial(self._lmc_daq_state_changed, self._lmc_daq_trl),
                 event_serialiser=self._event_serialiser,
             )
-            self._lmc_daq_power_state = {lmc_daq_trl: PowerState.UNKNOWN}
         if self._bandpass_daq_trl:
             # TODO: Detect a bad daq trl.
             self._bandpass_daq_proxy = _BandpassDaqProxy(
                 self._bandpass_daq_trl,
-                station_id,
                 logger,
                 functools.partial(
                     self._device_communication_state_changed, self._bandpass_daq_trl
@@ -897,11 +813,9 @@ class SpsStationComponentManager(
                 ),
                 event_serialiser=self._event_serialiser,
             )
-            self._bandpass_daq_power_state = {bandpass_daq_trl: PowerState.UNKNOWN}
         if self._calibration_daq_trl:
             self._calibration_daq_proxy = _LMCDaqProxy(
                 self._calibration_daq_trl,
-                station_id,
                 logger,
                 functools.partial(
                     self._device_communication_state_changed, self._calibration_daq_trl
@@ -911,9 +825,6 @@ class SpsStationComponentManager(
                 ),
                 event_serialiser=self._event_serialiser,
             )
-            self._calibration_daq_power_state = {
-                calibration_daq_trl: PowerState.UNKNOWN
-            }
 
         # Create the WREN proxy and WREN power state variable. If the WREN TRL
         # isn't set, create an empty dict for the WREN power state
@@ -936,24 +847,12 @@ class SpsStationComponentManager(
         self._subrack_power_states = {
             fqdn: PowerState.UNKNOWN for fqdn in subrack_fqdns
         }
-        self._tile_health_changed_callback = tile_health_changed_callback
-        self._subrack_health_changed_callback = subrack_health_changed_callback
-        self._wren_health_changed_callback = wren_health_changed_callback
         # configuration parameters
         # more to come
         self._csp_ingest_address = str(csp_ingest_ip) if csp_ingest_ip else "0.0.0.0"
         self._csp_ingest_port = 4660
         self._csp_source_port = 0xF0D0
         self._csp_spead_format = "SKA"
-
-        # TODO: this needs to be scaled,
-        self.tile_attributes_to_subscribe = [
-            "adcPower",
-            "staticTimeDelays",
-            "preaduLevels",
-            "timing_pps_delay",
-            "tileProgrammingState",
-        ]
 
         self._source_port = 0xF0D0
         self._destination_port: int = 4660
@@ -1021,16 +920,11 @@ class SpsStationComponentManager(
         self._tiles_established: set[int] = set()
         self._desired_static_delays: None | list[float] = None
         self._desired_preadu_levels: None | list[float] = None
-        self._base_mac_address = 0x620000000000 + int(self._sdn_first_address)
 
         self._antenna_info: dict[int, dict[str, Union[int, dict[str, float]]]] = {}
 
         self._antenna_mapping: dict[int, dict[str, int]] = {}
-        self._cable_lengths: dict[int, float] = {}
         self.last_pointing_delays = [0.0] * 513
-
-        # Flag for whether to execute MccsTile batch commands async or sync.
-        self.excecute_async = True
 
         self._power_command_in_progress = (
             threading.Lock()
@@ -1120,10 +1014,6 @@ class SpsStationComponentManager(
             subrack_proxy.cleanup()
         self.self_check_manager.cleanup()
         super().cleanup()
-
-        # Superclass cleanup currently not implemented.
-        # Expected in future versions.
-        # super().cleanup()
 
     def submit_calibration_task(
         self: SpsStationComponentManager,
@@ -2345,9 +2235,6 @@ class SpsStationComponentManager(
             self._validate_beamformer_daisy_chain()
 
         if health is not None:
-            # Old health model.
-            self._tile_health_changed_callback(fqdn, HealthState(health))
-            # New health model.
             if self._component_state_callback is not None:
                 self._component_state_callback(
                     device_name=fqdn,
@@ -2367,10 +2254,6 @@ class SpsStationComponentManager(
             with self._power_state_lock:
                 self._subrack_power_states[fqdn] = power
                 self._evaluate_power_state()
-        # Old health model.
-        if health is not None:
-            self._subrack_health_changed_callback(fqdn, HealthState(health))
-        # New health model.
         if self._component_state_callback is not None and health is not None:
             self._component_state_callback(
                 device_name=fqdn,
@@ -2492,8 +2375,9 @@ class SpsStationComponentManager(
         **state_change: Any,
     ) -> None:
         if power is not None:
+            # DAQ power does not count towards station power. This only
+            # re-evaluates the tile and subrack power states.
             with self._power_state_lock:
-                self._lmc_daq_power_state[fqdn] = power
                 self._evaluate_power_state()
         if "dataReceivedResult" in state_change:
             data_received_result: tuple[str, str] = state_change.get(
@@ -2509,8 +2393,9 @@ class SpsStationComponentManager(
         **state_change: Any,
     ) -> None:
         if power is not None:
+            # DAQ power does not count towards station power. This only
+            # re-evaluates the tile and subrack power states.
             with self._power_state_lock:
-                self._calibration_daq_power_state[fqdn] = power
                 self._evaluate_power_state()
         if "dataReceivedResult" in state_change:
             data_received_result: tuple[str, str] = state_change.get(
@@ -2575,8 +2460,9 @@ class SpsStationComponentManager(
         **state_change: Any,
     ) -> None:
         if power is not None:
+            # DAQ power does not count towards station power. This only
+            # re-evaluates the tile and subrack power states.
             with self._power_state_lock:
-                self._bandpass_daq_power_state[fqdn] = power
                 self._evaluate_power_state()
         if "xPolBandpass" in state_change:
             x_bandpass_data = state_change.get("xPolBandpass")
@@ -2614,10 +2500,6 @@ class SpsStationComponentManager(
 
         # Handle the health state change
         if health is not None:
-            # Old health model.
-            self._wren_health_changed_callback(fqdn, HealthState(health))
-
-            # New health model.
             if self._component_state_callback is not None:
                 self._component_state_callback(
                     device_name=fqdn,
@@ -3830,7 +3712,7 @@ class SpsStationComponentManager(
         (if available) and everything else over the 10G to the LMC DAQ.
 
         :param start_bandpasses: whether to start sending
-            integrated data, defaults to deployed default.
+            integrated data, defaults to True.
         :param task_callback: Update task state, defaults to None
         :param task_abort_event: Abort the task
         :return: a result code and message
@@ -3921,11 +3803,7 @@ class SpsStationComponentManager(
                 self.logger.error(msg)
                 return ResultCode.FAILED, msg
 
-        if (
-            start_bandpasses
-            if start_bandpasses is not None
-            else self._start_bandpasses_in_initialise
-        ):
+        if start_bandpasses is None or start_bandpasses:
             self.logger.info("Starting integrated channel data stream.")
             self.configure_integrated_channel_data(
                 integration_time=self._bandpass_integration_time,
@@ -4530,16 +4408,6 @@ class SpsStationComponentManager(
 
         return [min(pps_delays), mean(pps_delays), max(pps_delays)]
 
-    def sysref_present_summary(self: SpsStationComponentManager) -> bool:
-        """
-        Get summary of SYSREF presence.
-
-        :return: TRUE if SYSREF is present in all tiles. Always False for
-            now, as sysrefPresent is not yet implemented in
-            ska-low-sps-tpm-api and so is not subscribed to.
-        """
-        return False
-
     def pll_locked_summary(self: SpsStationComponentManager) -> bool:
         """
         Get summary of PLL lock state.
@@ -4559,28 +4427,6 @@ class SpsStationComponentManager(
         # self._pps_present is kept current by _on_tile_attribute_change's
         # "timing_pps_present" case, so no live per-tile read is needed here.
         return all(self._pps_present)
-
-    def clock_present_summary(self: SpsStationComponentManager) -> bool:
-        """
-        Get summary of 10 MHz clock presence.
-
-        :return: TRUE if 10 MHz clock is present in all tiles. Always False
-            for now, as clockPresent is not yet implemented in
-            ska-low-sps-tpm-api and so is not subscribed to.
-        """
-        return False
-
-    def forty_gb_network_errors(self: SpsStationComponentManager) -> list[int]:
-        """
-        Get summary of network errors.
-
-        :return: list of 40Gb network errors for all tiles
-        """
-        result: list[int] = []
-        for tile in self._tile_proxies.values():
-            assert tile._proxy is not None  # for the type checker
-            result = result + [0, 0]
-        return result
 
     @property
     def test_logs(self: SpsStationComponentManager) -> str:
@@ -5856,7 +5702,6 @@ class SpsStationComponentManager(
             return f"{test_name} appears to have no description."
         return docs
 
-    # pylint: disable=broad-exception-caught
     def _execute_async_on_tiles(
         self: SpsStationComponentManager,
         command_name: str,
@@ -5880,7 +5725,6 @@ class SpsStationComponentManager(
             information purpose only.
         """
         self.logger.debug(f"calling {command_name} with {command_args=}")
-        command_args = [command_args] if command_args is not None else []
 
         connected_proxies = [
             dev._proxy for dev in self._tile_proxies.values() if dev._proxy is not None
@@ -5894,50 +5738,20 @@ class SpsStationComponentManager(
             self.logger.error(msg)
             return [ResultCode.REJECTED], [msg]
 
-        if not self.excecute_async:
-            self.logger.debug(f"Calling {command_name} synchronously.")
-
-            # Ideally we wouldn't handle the exceptions, and let them hit the
-            # user. However we need to do more work in MccsTile before that.
-            # I'd like to get to a situation where MccsTile returns
-            # ResultCode.FAILED if we're OK with the failure (e.g failed to
-            # acquire lock), but raises an exception to us if something
-            # really janky happened, which should be sent straight to the
-            # user.
-            def _run_while_handling_errors(
-                proxy: MccsDeviceProxy,
-            ) -> tuple[list[ResultCode], list[Optional[str]]]:
-                try:
-                    return proxy.command_inout(
-                        command_name,
-                        *command_args,
+        replies = group_command(self._tile_group, command_name, command_args)
+        results = []
+        dev_names = []
+        for reply in replies:
+            dev_names.append(reply.dev_name())
+            if reply.has_failed():
+                results.append(
+                    (
+                        [ResultCode.FAILED],
+                        [f"Command raised {reply.get_err_stack()}, check logs."],
                     )
-                except Exception as e:
-                    self.logger.error(
-                        f"Error running {command_name} on {proxy.dev_name()}: {e}"
-                    )
-                    return [ResultCode.FAILED], [
-                        f"Command raised {str(type(e))}, check logs."
-                    ]
-
-            results = [_run_while_handling_errors(proxy) for proxy in connected_proxies]
-            dev_names = [proxy.dev_name() for proxy in connected_proxies]
-        else:
-            arg = command_args[0] if command_args else None
-            replies = group_command(self._tile_group, command_name, arg)
-            results = []
-            dev_names = []
-            for reply in replies:
-                dev_names.append(reply.dev_name())
-                if reply.has_failed():
-                    results.append(
-                        (
-                            [ResultCode.FAILED],
-                            [f"Command raised {reply.get_err_stack()}, check logs."],
-                        )
-                    )
-                else:
-                    results.append(reply.get_data())
+                )
+            else:
+                results.append(reply.get_data())
 
         labelled = [f"{name}: {result}" for name, result in zip(dev_names, results)]
         self.logger.debug(f"Tiles response from {command_name}: {'; '.join(labelled)}")

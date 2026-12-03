@@ -26,13 +26,7 @@ import numpy as np
 import ska_tango_base as stb
 import tango
 from numpy import ndarray
-from ska_control_model import (
-    AdminMode,
-    CommunicationStatus,
-    HealthState,
-    PowerState,
-    ResultCode,
-)
+from ska_control_model import AdminMode, HealthState, PowerState, ResultCode
 from ska_control_model.health_rollup import HealthRollup, HealthSummary, health_report
 from ska_low_mccs_common import MccsBaseDevice
 from ska_tango_base.faults import CmdNotAllowedError
@@ -44,7 +38,6 @@ from tango.server import attribute, command, device_property
 
 from .station_component_manager import SpsStationComponentManager
 from .station_health_details import HealthDetailText
-from .station_health_model import SpsStationHealthModel
 from .station_obs_state_model import SpsStationObsStateModel
 
 DevVarLongStringArrayType = tuple[list[ResultCode], list[Optional[str]]]
@@ -251,7 +244,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         dtype=(str,),
         default_value=[],
     )
-    StartBandpassesInInitialise = device_property(dtype=bool, default_value=True)
     BandpassIntegrationTime = device_property(dtype=float, default_value=5.0)
 
     # Feature flags for WREN device. When WRENHealthCheckFailOnTimeout is True,
@@ -301,8 +293,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         self._health_summary: HealthSummary = {}
         self._health_timestamp: float
         # Need to dynamically define the health rollup members based on deployment.
-        self._use_new_health_model: bool
-        self._health_model: SpsStationHealthModel
         self._health_rollup: HealthRollup
         self._health_rollup_devices: list[str]
 
@@ -316,7 +306,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
 
     def init_device(self: SpsStation) -> None:
         """Initialise the device."""
-        self._use_new_health_model = True
         self._health_thresholds: dict[str, Any] = {
             "pps_delta_degraded": 4,
             "pps_delta_failed": 9,
@@ -348,7 +337,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
             f"\tChanneliserRounding: {self.ChanneliserRounding}\n"
             f"\tCspRounding: {self.CspRounding}\n"
             f"\tAntennaConfigURI: {self.AntennaConfigURI}\n"
-            f"\tStartBandpassesInInitialise: {self.StartBandpassesInInitialise}\n"
             f"\tBandpassIntegrationTime: {self.BandpassIntegrationTime}\n"
             f"\tParentTRL: {self.ParentTRL}\n"
         )
@@ -357,7 +345,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         )
         self.init_completed()
 
-    # pylint: disable-next=too-many-statements
     def _init_state_model(self: SpsStation) -> None:
         super()._init_state_model()
         self._obs_state_model = SpsStationObsStateModel(
@@ -368,16 +355,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         self.set_archive_event("healthReport", True, True)
         self._health_timestamp = time.time()
         self._health_rollup, self._health_rollup_devices = self._setup_health_rollup()
-        self._health_model = SpsStationHealthModel(
-            self.SubrackFQDNs,
-            self.TileFQDNs,
-            self.WRENTRL if self.WRENTRL != " " else "",
-            self._old_health_changed,
-        )
-        # Update thresholds so we don't have to define ppsDelta in two places.
-        self._health_model.health_params = (
-            self._health_thresholds | self._health_model.health_params
-        )
         self.set_change_event("healthState", True, False)
         self.set_change_event("xPolBandpass", True, False)
         self.set_change_event("yPolBandpass", True, False)
@@ -461,16 +438,12 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
             self.ChanneliserRounding,
             self.CspRounding,
             self.AntennaConfigURI,
-            self.StartBandpassesInInitialise,
             self.BandpassIntegrationTime,
             self.WRENHealthCheckFailOnTimeout,
             self.WRENHealthCheckTimeout,
             self.logger,
             self._communication_state_changed,
             self._component_state_changed,
-            self._health_model.tile_health_changed,
-            self._health_model.subrack_health_changed,
-            self._health_model.wren_health_changed,
             tile_group,
             event_serialiser=self._event_serialiser,
         )
@@ -790,42 +763,22 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         if report == self._health_report:
             return
         self._health_report = report
-        if self._use_new_health_model:
-            self.push_change_event(
-                "healthReport",
-                report,
-                self._health_timestamp,
-                AttrQuality.ATTR_VALID,
-            )
-            self.push_archive_event(
-                "healthReport",
-                report,
-                self._health_timestamp,
-                AttrQuality.ATTR_VALID,
-            )
+        self.push_change_event(
+            "healthReport",
+            report,
+            self._health_timestamp,
+            AttrQuality.ATTR_VALID,
+        )
+        self.push_archive_event(
+            "healthReport",
+            report,
+            self._health_timestamp,
+            AttrQuality.ATTR_VALID,
+        )
 
     # ----------
     # Callbacks
     # ----------
-    def _communication_state_changed(
-        self: SpsStation,
-        communication_state: CommunicationStatus,
-    ) -> None:
-        """
-        Handle change in communications status between component manager and component.
-
-        This is a callback hook, called by the component manager when
-        the communications status changes. It is implemented here to
-        drive the op_state.
-
-        :param communication_state: the status of communications
-            between the component manager and its component.
-        """
-        super()._communication_state_changed(communication_state)
-        self._health_model.update_state(
-            communicating=(communication_state == CommunicationStatus.ESTABLISHED)
-        )
-
     def _update_admin_mode(self: SpsStation, admin_mode: AdminMode) -> None:
         super()._update_admin_mode(admin_mode)
         self._health_timestamp = time.time()
@@ -900,10 +853,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
                     device_name, health, state_change.get("health_details")
                 )
         else:
-            if power is not None:
-                self._health_model.update_state(fault=fault, power=power)
-            else:
-                self._health_model.update_state(fault=fault)
             super()._component_state_changed(fault=fault, power=power)
 
         if state_change.get("is_configured") is not None:
@@ -992,7 +941,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         if pps_delay_spread is not None:
             self.push_change_event("ppsDelaySpread", pps_delay_spread)
             self.push_archive_event("ppsDelaySpread", pps_delay_spread)
-            self._health_model.update_state(pps_delay_spread=pps_delay_spread)
             # Check if pps_delay_spread is beyond thresholds, update health.
             pps_degraded = self._health_thresholds["pps_delta_degraded"]
             pps_failed = self._health_thresholds["pps_delta_failed"]
@@ -1148,28 +1096,12 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
 
         :param health: the new health value
         """
-        if self._use_new_health_model:
-            # The healthReport event carries the same timestamp.
-            self._health_state = (
-                health,
-                self._health_timestamp,
-                AttrQuality.ATTR_VALID,
-            )
-
-    def _old_health_changed(self: SpsStation, health: HealthState) -> None:
-        """
-        Handle change in this device's health state.
-
-        This is a callback hook, called whenever the HealthModel's
-        evaluated health state changes. It is responsible for updating
-        the tango side of things i.e. making sure the attribute is up to
-        date, and events are pushed.
-
-        :param health: the new health value
-        """
-        if not self._use_new_health_model:
-            if self._health_state != health:
-                self._health_state = health
+        # The healthReport event carries the same timestamp.
+        self._health_state = (
+            health,
+            self._health_timestamp,
+            AttrQuality.ATTR_VALID,
+        )
 
     def _health_summary_changed(
         self: SpsStation, health_summary: HealthSummary
@@ -1925,20 +1857,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
 
     @attribute(
         dtype="DevBoolean",
-        label="SYSREF Present Summary",
-        doc="Get summary of SYSREF present status for all tiles. "
-        "True if SYSREF signal is present in all tiles.",
-    )
-    def sysrefPresentSummary(self: SpsStation) -> bool:
-        """
-        Get summary of SYSREF present status for all tiles.
-
-        :returns: True if SYSREF signal is present in all tiles
-        """
-        return self.component_manager.sysref_present_summary()
-
-    @attribute(
-        dtype="DevBoolean",
         label="PLL Locked Summary",
         doc="Get summary of PLL locked status for all tiles. "
         "True if PLL is locked to reference in all tiles. "
@@ -1968,34 +1886,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         return self.component_manager.pps_present_summary()
 
     @attribute(
-        dtype="DevBoolean",
-        label="Clock Present Summary",
-        doc="Get a summary of clock present status for all tiles. "
-        "True if 10 MHz clock signal is present in all tiles.",
-    )
-    def clockPresentSummary(self: SpsStation) -> bool:
-        """
-        Get summary of clock present status for all tiles.
-
-        :returns: True if 10 MHz clock signal is present in all tiles
-        """
-        return self.component_manager.clock_present_summary()
-
-    @attribute(
-        dtype=("DevLong",),
-        max_dim_x=32,
-        label="40Gb Network Errors",
-        doc="Get the number of network errors for all 40Gb interfaces.",
-    )
-    def fortyGbNetworkErrors(self: SpsStation) -> list[int]:
-        """
-        Get number of network errors for all 40 Gb interfaces.
-
-        :return: Total number of errors on each interface (2 per tile)
-        """
-        return self.component_manager.forty_gb_network_errors()
-
-    @attribute(
         dtype="DevString",
         format="%s",
         label="Health Thresholds (New health model)",
@@ -2022,12 +1912,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
 
         :return: the health params
         """
-        if not self._use_new_health_model:
-            self.logger.warning(
-                "These are thresholds used by the new health model. "
-                "Old health model is in use. "
-                "To see old health model thresholds use healthModelParams."
-            )
         return json.dumps(self._health_thresholds)
 
     @healthThresholds.write  # type: ignore[no-redef]
@@ -2053,14 +1937,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
 
         :param argin: JSON-string of dictionary of health thresholds
         """
-        if not self._use_new_health_model:
-            self.logger.warning(
-                "Old health model is in use. "
-                "These thresholds are for the new health model. "
-                "Thresholds will be updated but will not be used unless the "
-                "new health model is activated. "
-                "To update old health model thresholds use healthModelParams."
-            )
         thresholds = json.loads(argin)
         for key, threshold in thresholds.items():
             if key not in self._health_thresholds:
@@ -2070,65 +1946,10 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
                 )
                 continue
             self._health_thresholds[key] = threshold
-
-            # TODO: Modify rollup classes to allow this.
-            # Redefine health thresholds if needed.
-            # if key == "tiles":
-            #     self._health_rollup.define("tiles", self.TileFQDNs, threshold)
-            # if key == "subracks":
-            #     self._health_rollup.define("subracks", self.SubrackFQDNs, threshold)
         # If we changed thresholds for subdevices, redefine health rollup.
         if any(subdevice in thresholds for subdevice in ["tiles", "subracks", "wren"]):
             self.logger.info("Reconfiguring subdevice health thresholds.")
             self._redefine_health_rollup()
-        # If old health model is around, update it too.
-        if self._health_model is not None:
-            self._health_model.health_params = (
-                self._health_model.health_params | self._health_thresholds
-            )
-
-    @attribute(
-        dtype="DevString",
-        format="%s",
-        label="Health Model Params (old Health Model)",
-        doc="Get the health model parameters (old Health Model).",
-    )
-    def healthModelParams(self: SpsStation) -> str:
-        """
-        Get the health params from the health model.
-
-        These are the thresholds for the old health model.
-
-        :return: the health params
-        """
-        if self._use_new_health_model:
-            self.logger.warning(
-                "These are the thresholds for the old health model. "
-                "New health model is currently in use. "
-                "To see new health model thresholds use healthThresholds."
-            )
-        return json.dumps(self._health_model.health_params)
-
-    @healthModelParams.write  # type: ignore[no-redef]
-    def healthModelParams(self: SpsStation, argin: str) -> None:
-        """
-        Set the params for health transition rules.
-
-        These are the thresholds for the old health model.
-
-        :param argin: JSON-string of dictionary of health states
-        :param argin: JSON-string of dictionary of health thresholds
-        """
-        if self._use_new_health_model:
-            self.logger.warning(
-                "New health model is in use. "
-                "These thresholds are for the old health model."
-                "Thresholds will be updated but will not "
-                "be used unless the old health model is activated. "
-                "To update new health model thresholds use healthThresholds."
-            )
-        self._health_model.health_params = json.loads(argin)
-        self._health_model.update_health()
 
     @attribute(
         dtype="DevString",
@@ -2149,9 +1970,7 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
 
         :return: the health report.
         """
-        if self._use_new_health_model:
-            return self._health_report
-        return self._health_model.health_report
+        return self._health_report
 
     @attribute(
         dtype="DevString",
@@ -2263,34 +2082,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
 
     @attribute(
         dtype="DevBoolean",
-        label="Execute Async",
-        doc="Whether to execute MccsTile methods asynchronously.",
-    )
-    def executeAsync(self: SpsStation) -> bool:
-        """
-        Return whether to execute MccsTile methods asynchronously.
-
-        We can either execute MccsTile methods in serial or sequence,
-        this attribute dictates which.
-
-        :returns: whether to execute MccsTile methods asynchronously.
-        """
-        return self.component_manager.excecute_async
-
-    @executeAsync.write  # type: ignore[no-redef]
-    def executeAsync(self: SpsStation, execute_async: bool) -> None:
-        """
-        Set whether to execute MccsTile methods asynchronously.
-
-        We can either execute MccsTile methods in serial or sequence,
-        this attribute dictates which.
-
-        :param execute_async: whether to execute MccsTile methods asynchronously.
-        """
-        self.component_manager.excecute_async = execute_async
-
-    @attribute(
-        dtype="DevBoolean",
         label="Keep Test Data",
         doc="Whether to keep or discard test data after self-check tests are run.",
     )
@@ -2314,30 +2105,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         :param keep_test_data: whether to keep test data.
         """
         self.component_manager.keep_test_data = keep_test_data
-
-    @attribute(
-        dtype="DevBoolean",
-        label="Use New Health Model",
-        doc="Return a flag indicating whether the new health model is in use.",
-    )
-    def useNewHealthModel(self: SpsStation) -> bool:
-        """
-        Return a flag indicating whether this station is using the new health model.
-
-        :return: a flag indicating whether this station is currently
-            using the new health model.
-        """
-        return self._use_new_health_model
-
-    @useNewHealthModel.write  # type: ignore[no-redef]
-    def useNewHealthModel(self: SpsStation, argin: bool) -> None:
-        """
-        Set a flag indicating whether this station is using the new health model.
-
-        :param argin: a flag indicating whether this station is currently
-            using the new health model.
-        """
-        self._use_new_health_model = argin
 
     @attribute(
         dtype="DevString",

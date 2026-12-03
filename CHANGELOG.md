@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+* [THORN-832] Remove dead SpsStation code.
+  * Remove the old station health model (`SpsStationHealthModel`, `SpsStationHealthRules`). The new health model was always in use.
+  * Remove the `StartBandpassesInInitialise` device property. Initialise always starts the bandpasses, unless `ReInitialise` is called with `start_bandpasses` false.
+  * Remove the serial path for MccsTile commands. Commands always run on all tiles at once.
+  * Stop configuring the station ID on DAQ devices. DAQ 4.4.0 and later does this itself.
+* [THORN-832] Remove these SpsStation attributes.
+  * `useNewHealthModel`. The new health model is the only one.
+  * `healthModelParams`. Use `healthThresholds` instead.
+  * `executeAsync`. MccsTile commands always run on all tiles at once.
+  * `sysrefPresentSummary` and `clockPresentSummary`. They were always False, because ska-low-sps-tpm-api does not report them.
+  * `fortyGbNetworkErrors`. It was always zero for each interface.
 * [THORN-831] Fix WREN simulator deployment for testing
 * [THORN-793] Fix attribute converters to handle None
 

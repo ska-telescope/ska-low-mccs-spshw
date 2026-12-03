@@ -118,22 +118,10 @@ configuration:
       ppsDelaySummary:
         code_push_event: true
         archive_period: 0
-      sysrefPresentSummary:
-        code_push_event: true
-        archive_period: 0
       pllLockedSummary:
         code_push_event: true
         archive_period: 0
       ppsPresentSummary:
-        code_push_event: true
-        archive_period: 0
-      clockPresentSummary:
-        code_push_event: true
-        archive_period: 0
-      fortyGbNetworkErrors:
-        code_push_event: true
-        archive_period: 0
-      healthModelParams:
         code_push_event: true
         archive_period: 0
       State:

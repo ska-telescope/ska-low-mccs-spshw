@@ -185,15 +185,9 @@ if this holds for all monitored devices.
 
   * *ppsDelaySummary*
 
-  * *sysrefPresentSummary*
-
   * *pllLockedSummary*
 
   * *ppsPresentSummary*
-
-  * *clockPresentSummary*
-
-  * *fortyGbNetworkErrors*
 
 ********************************
 Tango SpsStation Device Commands

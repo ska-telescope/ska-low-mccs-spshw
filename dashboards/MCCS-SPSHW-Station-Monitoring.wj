@@ -106,32 +106,6 @@
       "order": 3,
       "innerWidgets": [
         {
-          "id": "13",
-          "x": 1.5,
-          "y": 72.02,
-          "canvas": "0",
-          "width": 50,
-          "height": 3.6,
-          "type": "ATTRIBUTE_WRITER",
-          "inputs": {
-            "title": "Change health parameters",
-            "attribute": {
-              "device": "DeviceName",
-              "attribute": "healthmodelparams",
-              "label": "healthModelParams"
-            },
-            "showDevice": false,
-            "showAttribute": "None",
-            "textColor": "#000000",
-            "backgroundColor": "#ffffff",
-            "size": 1,
-            "font": "Helvetica",
-            "widgetCss": ""
-          },
-          "valid": true,
-          "order": 8
-        },
-        {
           "id": "14",
           "x": 1.5,
           "y": 75.62,

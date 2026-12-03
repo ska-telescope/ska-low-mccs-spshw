@@ -237,6 +237,19 @@ def check_against_real_context(true_context: bool, station_label: str) -> None:
         pytest.skip("This test requires real context.")
 
 
+def _wait_for_tiles_synchronised(station_tiles: list[tango.DeviceProxy]) -> None:
+    """
+    Wait for each tile to reach the Synchronised programming state.
+
+    :param station_tiles: A list containing the ``tango.DeviceProxy``
+        of the exported tiles.
+    """
+    for tile in station_tiles:
+        AttributeWaiter(timeout=60).wait_for_value(
+            tile, "tileProgrammingState", "Synchronised", lookahead=5
+        )
+
+
 @given("the SpsStation and tiles are ON")
 def check_spsstation_state(
     station: tango.DeviceProxy,
@@ -347,6 +360,8 @@ def check_spsstation_state(
             )
         time.sleep(1)
         iters += 1
+
+    _wait_for_tiles_synchronised(station_tiles)
 
     if station.state() != tango.DevState.ON:
         pytest.fail(f"SpsStation state {station.state()} != {tango.DevState.ON}")

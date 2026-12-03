@@ -70,6 +70,9 @@ helm-pre-build:
 ########################################################################
 K8S_USE_HELMFILE = true
 K8S_HELMFILE = helmfile.d/helmfile.yaml.gotmpl
+# Timeout, in seconds, for `helmfile sync` in k8s-install-chart (10 minutes).
+# Set before including .make/k8s.mk, which otherwise derives it from K8S_TIMEOUT.
+HELMFILE_TIMEOUT ?= 600
 
 ifdef CI_COMMIT_SHORT_SHA
 K8S_HELMFILE_ENV ?= stfc-ci

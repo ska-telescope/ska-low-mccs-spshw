@@ -385,7 +385,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         )
         self.init_completed()
 
-    # pylint: disable-next=too-many-statements
     def _init_state_model(self: SpsStation) -> None:
         super()._init_state_model()
 
@@ -466,7 +465,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         self.set_archive_event("isBeamformerRunning", False)
         self.set_archive_event("pointingDelays", True, True)
 
-q
     def create_component_manager(
         self: SpsStation,
     ) -> SpsStationComponentManager:

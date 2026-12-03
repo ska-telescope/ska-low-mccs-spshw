@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* [THORN-494] SpsStation `pointingDelays` is now in EEP antenna order, the same order as the `LoadPointingDelays` argument. It used to be in TPM order. MccsStation can now compare the readback with the delays it sent and convert it to a sky position. Antennas with no mapping are NaN. Each MccsTile `pointingDelays` attribute is still in TPM order.
+* [THORN-494] The MccsTile and SpsStation `pointingDelays` timestamp is now the time the firmware loads those delays, which may still be in the future. MccsTile reads the firmware `beamf_fd.load_time` register before and after the delay table, and only publishes the delays when both reads agree and the delays have been applied. Otherwise the attribute keeps its last value. Tiles read back at different times, so SpsStation brings each tile's delays to the newest load time of any tile, as delay + delay_rate * (newest - load_time), and publishes them with that time. This needs ska-low-mccs-common with timestamped change event callbacks.
 * [THORN-838] SpsStation `daqPath` now reports the directory of the DAQ that calibration uses. This is the Calibration DAQ if `CalibrationDaqTRL` is set, else the LMC DAQ. It used to always read the LMC DAQ, so a station with a Calibration DAQ reported ".". The station calibrator then failed to store the path of every sweep after the first, because `path_to_data` is unique in the calibration store.
 * [THORN-357] `sonar-scan` now runs automatically on `main` only (manual elsewhere). Fixed the SonarQube config and applied some trivial code fixes for some issues found by sonarqube.
 * [THORN-831] Fix WREN simulator deployment for testing

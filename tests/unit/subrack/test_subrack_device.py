@@ -1240,19 +1240,16 @@ def test_attribute_alarm_health_model(
         EventType.CHANGE_EVENT,
         change_event_callbacks["healthState"],
     )
-    # ska-tango-base 1.5.0 calls report_health(FAILED) in on_new_shared_bus after
-    # _init_state_model. The HealthRecorder fires UNKNOWN before the stored value
-    # changes to FAILED, so _health_changed_new skips the push (no state change).
-    # The initial subscription event is therefore FAILED, not UNKNOWN.
+    # The MCCS base device publishes UNKNOWN when its shared bus is created,
+    # so the initial subscription event is UNKNOWN.
     change_event_callbacks["healthState"].assert_change_event(
-        HealthState.FAILED, lookahead=5, consume_nonmatches=True
+        HealthState.UNKNOWN, lookahead=5, consume_nonmatches=True
     )
 
     subrack_device.adminMode = AdminMode.ONLINE  # type: ignore[assignment]
     change_event_callbacks["state"].assert_change_event(DevState.UNKNOWN)
     change_event_callbacks["state"].assert_change_event(DevState.ON)
-    # Use lookahead to consume any intermediate UNKNOWN events from the HealthRecorder
-    # if HealthRecorder fires UNKNOWN after stored=FAILED, it precedes OK
+    # Use lookahead to consume any intermediate UNKNOWN events from the HealthRecorder.
     change_event_callbacks["healthState"].assert_change_event(
         HealthState.OK, lookahead=5, consume_nonmatches=True
     )
@@ -1351,7 +1348,7 @@ def test_psu_dead_count_health_transitions(
         change_event_callbacks["healthState"],
     )
     change_event_callbacks["healthState"].assert_change_event(
-        HealthState.FAILED, lookahead=5, consume_nonmatches=True
+        HealthState.UNKNOWN, lookahead=5, consume_nonmatches=True
     )
 
     subrack_device.subscribe_event(

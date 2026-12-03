@@ -185,6 +185,7 @@ def excluded_tile_attributes_fixture() -> list[str]:
         "clockPresent",  # Not yet implemented in ska-low-sps-tpm-api.
         "sysrefPresent",  # Not yet implemented in ska-low-sps-tpm-api.
         "_lrcEvent",  # Requires more setup than the test performs.
+        "pointingDelays",  # Has no value until pointing delays are loaded.
         "timing_pll_40g_count",  # This is only available in specific bios versions
         # (the simulator is configured to be on a version > 0.6.0 hence
         # this attibute has value None and is never updated)
@@ -735,7 +736,7 @@ def read_all_tile_attributes(
     # We split up a poll into 3 polls.
     # This meant that the we have 2 extra sleeps
     # before all attributes are polled.
-    # This resulted in a failure where 'pointingDelays' did not update in 10 seconds.
+    # This resulted in a failure where an attribute did not update in 10 seconds.
     # Given the deployed PollRate is 0.4 this is an additional 0.8s sleep.
     # I am accepting this regression since PollRate is configurable anyway
     # and adding 1 second.

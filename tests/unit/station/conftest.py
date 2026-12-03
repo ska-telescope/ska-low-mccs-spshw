@@ -180,12 +180,22 @@ def _make_mock_push_change_events(mock_device: unittest.mock.Mock) -> None:
         if subscription is None:
             return
         event_type, callback = subscription
+        # A (value, timestamp, quality) triple sets the attribute timestamp,
+        # as the tile does for its pointing delays. Otherwise it is now.
+        timestamp = time.time()
+        if (
+            isinstance(value, tuple)
+            and len(value) == 3
+            and isinstance(value[2], tango.AttrQuality)
+        ):
+            value, timestamp, quality = value
         mock_event_data = unittest.mock.Mock()
         mock_event_data.event = event_name_to_type[event_type]
         mock_event_data.err = False
         mock_event_data.attr_value.name = attribute_name
         mock_event_data.attr_value.value = value
         mock_event_data.attr_value.quality = quality
+        mock_event_data.attr_value.time.totime.return_value = timestamp
         # Called synchronously, both for the subscription bootstrap and for
         # every subsequent write, so that by the time subscribe_event or
         # the attribute assignment returns, the station's cache has
@@ -258,7 +268,13 @@ def mock_tile_builder_fixture(
     builder.add_attribute("beamformerTable", tile_initial_beamformer_table)
     builder.add_attribute("beamformerRegions", tile_initial_beamformer_regions)
     builder.add_attribute("tileProgrammingState", "Unknown")
-    builder.add_attribute("pointingDelays", tile_initial_pointing_delays)
+    # Like a real tile, stamped with the time the delays load at. Every tile
+    # loads at the same time, so the station does not move any of them.
+    builder.add_attribute(
+        "pointingDelays",
+        (tile_initial_pointing_delays, 1_900_000_000.0, tango.AttrQuality.ATTR_VALID),
+    )
+    builder.add_attribute("healthReport", "")
     builder.add_attribute(
         "dsp_station_beamf_discarded_or_flagged_packet_count_fpga0", 0
     )

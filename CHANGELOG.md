@@ -4,6 +4,10 @@
 
 * [THORN-831] Fix WREN simulator deployment for testing
 * [THORN-793] Fix attribute converters to handle None
+* [THORN-672] Use unsigned Tango types for MccsTile health counters that could overflow `DevShort` (maximum 32767). The firmware registers behind them are 16-bit or 32-bit unsigned counters.
+  * `DevShort` to `DevUShort`: `dsp_station_beamf_discarded_or_flagged_packet_count_fpga0` and `dsp_station_beamf_discarded_or_flagged_packet_count_fpga1`.
+  * `DevShort` to `DevULong`: `io_udp_interface_crc_error_count_fpga0` and `io_udp_interface_crc_error_count_fpga1`.
+  * `DevShort` spectrum to `DevULong` spectrum: `io_udp_interface_bip_error_count_fpga0`, `io_udp_interface_bip_error_count_fpga1`, `io_udp_interface_decode_error_count_fpga0` and `io_udp_interface_decode_error_count_fpga1`.
 
 ## 19.0.0
 

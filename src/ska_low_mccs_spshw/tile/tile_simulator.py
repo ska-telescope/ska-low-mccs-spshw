@@ -505,6 +505,8 @@ class MockTpm:
         "fpga1.pps_manager.pps_detected": 1,
         "fpga2.pps_manager.pps_detected": 1,
         "fpga1.pps_manager.sync_time_val": 0,
+        "fpga1.beamf_fd.load_time": 0,
+        "fpga2.beamf_fd.load_time": 0,
     }
 
     def __init__(self: MockTpm, logger: logging.Logger) -> None:
@@ -663,6 +665,19 @@ class MockTpm:
             combination has not been configured
         """
         return self._40g_configuration.get((core_id, arp_table_entry))
+
+    def register_size(self: MockTpm, register: str) -> int:
+        """
+        Return the number of words in a register.
+
+        Every mocked register is one word. tpm-api's multireg_read_frames then
+        reads a timestamp register as a single word.
+
+        :param register: the register name.
+
+        :return: the number of words, which is always 1.
+        """
+        return 1
 
     def find_register(
         self: MockTpm,
@@ -2508,6 +2523,12 @@ class TileSimulator:
         :param load_delay: delay in (in ADC frames/256) to apply when load_time == 0
         """
         self.logger.debug("Applying pointing delays")
+        # Like tpm-api, an immediate load is scheduled load_delay frames ahead.
+        if load_time == 0:
+            load_time = self.current_tile_beamformer_frame() + load_delay
+        assert self.tpm is not None
+        for fpga in (1, 2):
+            self.tpm[f"fpga{fpga}.beamf_fd.load_time"] = load_time
 
     @check_mocked_overheating
     @connected

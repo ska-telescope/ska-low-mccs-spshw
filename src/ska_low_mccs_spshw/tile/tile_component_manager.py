@@ -34,6 +34,7 @@ from ska_low_sps_tpm_api.base.definitions import (
     LibraryError,
     RegisterInfo,
 )
+from ska_low_sps_tpm_api.base.utils import multireg_read_frames
 from ska_low_sps_tpm_api.tile import Tile
 from ska_tango_base.base import TaskCallbackType, check_communicating
 from ska_tango_base.executor import TaskExecutor, TaskExecutorComponentManager
@@ -319,6 +320,9 @@ class TileComponentManager(
         self._firmware_name: str = ""
         self._fpga_current_frame: int = 0
         self.last_pointing_delays: list = [[0.0, 0.0] for _ in range(16)]
+        # True from writing pointing delays until they are applied. In that gap
+        # the delay table holds new delays but load_time still holds the old time.
+        self._pointing_delays_staged = False
         self.ddr_write_size: int = 0
         self._initialise_executing: bool = False
         self._poll_timeout: float = poll_timeout
@@ -654,8 +658,8 @@ class TileComponentManager(
             case "POINTING_DELAYS":
                 request = TileRequest(
                     _ATTRIBUTE_MAP[request_spec],
-                    self._get_all_pointing_delays,
-                    publish=True,
+                    self._poll_pointing_delays,
+                    publish=False,
                 )
             case _:
                 message = f"Unrecognised poll request {repr(request_spec)}"
@@ -3293,6 +3297,7 @@ class TileComponentManager(
         ):
             try:
                 self.tile.load_pointing_delay(load_frame)
+                self._pointing_delays_staged = False
             except Exception as e:  # pylint: disable=broad-except
                 self.logger.warning(f"TileComponentManager: Tile access failed: {e}")
                 return (
@@ -3343,6 +3348,7 @@ class TileComponentManager(
             if acquired:
                 try:
                     self.tile.set_pointing_delay(delay_array, beam_index)
+                    self._pointing_delays_staged = True
                 except Exception as e:  # pylint: disable=broad-except
                     self.logger.warning(
                         f"TileComponentManager: Tile access failed: {e}"
@@ -4759,6 +4765,52 @@ class TileComponentManager(
             raise_exception=True,
         ):
             return self.tile.read_all_live_calibration_coefficients()
+
+    def _read_pointing_delays_load_frames(self: TileComponentManager) -> list[int]:
+        """
+        Read the frame at which each FPGA last loaded or will load pointing delays.
+
+        tpm-api has no getter for the load_time register yet, so this reads it
+        directly. Both FPGAs are read, as each has its own register.
+
+        :return: the load frame of each FPGA, in units of 256 channelised frames.
+        """
+        return [
+            multireg_read_frames(self.tile.tpm, f"fpga{fpga}.beamf_fd.load_time")
+            for fpga in (1, 2)
+        ]
+
+    def _poll_pointing_delays(self: TileComponentManager) -> None:
+        """
+        Read the pointing delays, and publish them with the time they load at.
+
+        The firmware reads back the staged delay table, not the live delays.
+        Each set is valid from the load_time register, which becomes the
+        attribute timestamp. The poll holds the hardware lock, but other clients
+        could still write. So load_time is read before and after the table, and
+        the pair is only published if all four reads agree. A pair read between
+        LoadPointingDelays and ApplyPointingDelays is not published either, as
+        load_time then belongs to the previous set. Nor is a load frame of 0,
+        which means no delays have been loaded yet. When a pair is not
+        published, the attribute keeps the last pair that was.
+        """
+        load_frames = self._read_pointing_delays_load_frames()
+        pointing_delays = self._get_all_pointing_delays()
+        load_frames += self._read_pointing_delays_load_frames()
+        # A load frame of 0 means no delays have been loaded yet.
+        if (
+            len(set(load_frames)) != 1
+            or load_frames[0] <= 0
+            or self._pointing_delays_staged
+        ):
+            return
+        self._update_attribute_callback(
+            pointing_delays=(
+                pointing_delays,
+                self._tile_time.timestamp_from_frame(load_frames[0]),
+                tango.AttrQuality.ATTR_VALID,
+            ),
+        )
 
     def _get_all_pointing_delays(
         self: TileComponentManager,

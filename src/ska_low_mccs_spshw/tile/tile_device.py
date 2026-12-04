@@ -2103,7 +2103,7 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
 
     dsp_station_beamf_ddr_parity_error_count_fpga0 = attribute_from_signal(
         dsp_station_beamf_ddr_parity_error_count_fpga0_signal,
-        dtype="DevShort",
+        dtype="DevUShort",
         max_alarm=1,
         abs_change=MIN_ABS_CHANGE,
         archive_abs_change=1,
@@ -2114,7 +2114,7 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
 
     dsp_station_beamf_ddr_parity_error_count_fpga1 = attribute_from_signal(
         dsp_station_beamf_ddr_parity_error_count_fpga1_signal,
-        dtype="DevShort",
+        dtype="DevUShort",
         max_alarm=1,
         abs_change=MIN_ABS_CHANGE,
         archive_abs_change=1,
@@ -2125,7 +2125,7 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
 
     dsp_station_beamf_discarded_or_flagged_packet_count_fpga0 = attribute_from_signal(
         dsp_station_beamf_discarded_or_flagged_packet_count_fpga0_signal,
-        dtype="DevShort",
+        dtype="DevUShort",
         max_alarm=1,
         abs_change=MIN_ABS_CHANGE,
         archive_abs_change=1,
@@ -2136,7 +2136,7 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
 
     dsp_station_beamf_discarded_or_flagged_packet_count_fpga1 = attribute_from_signal(
         dsp_station_beamf_discarded_or_flagged_packet_count_fpga1_signal,
-        dtype="DevShort",
+        dtype="DevUShort",
         max_alarm=1,
         abs_change=MIN_ABS_CHANGE,
         archive_abs_change=1,
@@ -2147,7 +2147,7 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
 
     io_udp_interface_crc_error_count_fpga0 = attribute_from_signal(
         io_udp_interface_crc_error_count_fpga0_signal,
-        dtype="DevShort",
+        dtype="DevULong",
         max_alarm=1,
         abs_change=MIN_ABS_CHANGE,
         archive_abs_change=1,
@@ -2158,7 +2158,7 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
 
     io_udp_interface_crc_error_count_fpga1 = attribute_from_signal(
         io_udp_interface_crc_error_count_fpga1_signal,
-        dtype="DevShort",
+        dtype="DevULong",
         max_alarm=1,
         abs_change=MIN_ABS_CHANGE,
         archive_abs_change=1,
@@ -2169,7 +2169,7 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
 
     @attribute_from_signal(
         io_udp_interface_bip_error_count_fpga0_signal,
-        dtype=("DevShort",),
+        dtype=("DevULong",),
         max_dim_x=4,
         max_alarm=1,
         abs_change=MIN_ABS_CHANGE,
@@ -2201,7 +2201,7 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
 
     @attribute_from_signal(
         io_udp_interface_bip_error_count_fpga1_signal,
-        dtype=("DevShort",),
+        dtype=("DevULong",),
         max_dim_x=4,
         max_alarm=1,
         abs_change=MIN_ABS_CHANGE,
@@ -2233,7 +2233,7 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
 
     @attribute_from_signal(
         io_udp_interface_decode_error_count_fpga0_signal,
-        dtype=("DevShort",),
+        dtype=("DevULong",),
         max_dim_x=4,
         max_alarm=1,
         abs_change=MIN_ABS_CHANGE,
@@ -2267,7 +2267,7 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
 
     @attribute_from_signal(
         io_udp_interface_decode_error_count_fpga1_signal,
-        dtype=("DevShort",),
+        dtype=("DevULong",),
         max_dim_x=4,
         max_alarm=1,
         abs_change=MIN_ABS_CHANGE,

@@ -6621,7 +6621,7 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
                 self.logger.info(information_message)
             except Exception as e:  # pylint: disable=broad-except
                 self.logger.error(
-                    f"Failed to update thresholds for {attribute_name} " f"{repr(e)}"
+                    f"Failed to update thresholds for {attribute_name} {repr(e)}"
                 )
                 message += f"Attribute {attribute_name} failed to update {e}"
 

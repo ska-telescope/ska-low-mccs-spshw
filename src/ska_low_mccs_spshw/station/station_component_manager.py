@@ -2852,13 +2852,12 @@ class SpsStationComponentManager(
         ):
             self.logger.debug("Starting on sequence on subracks")
             result_code, message = self._turn_on_subracks(task_abort_event)
-        if result_code != ResultCode.OK:
-            if task_callback:
-                task_callback(
-                    status=TaskStatus.FAILED,
-                    result=(result_code, f"Failed to turn on subracks: {message}"),
-                )
-                return
+        if result_code != ResultCode.OK and task_callback:
+            task_callback(
+                status=TaskStatus.FAILED,
+                result=(result_code, f"Failed to turn on subracks: {message}"),
+            )
+            return
         self.logger.debug("Subracks now on")
         self.logger.debug(f"Tile power states: {self._tile_power_states.values()}")
         self.logger.debug("Starting off sequence on tiles")
@@ -3290,7 +3289,7 @@ class SpsStationComponentManager(
         """
         if not all(
             power_state == PowerState.ON
-            for power_state in list(self._tile_power_states.values())
+            for power_state in self._tile_power_states.values()
         ):
             results = {}
             for proxy in self._tile_proxies.values():

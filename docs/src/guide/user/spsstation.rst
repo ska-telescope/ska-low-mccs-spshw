@@ -44,36 +44,39 @@ trace them back to the underlying inputs causing the issue.
 Example ``healthReport``
 -------------------------
 
-For a station configured with 2 subracks and 4 tiles, with everything healthy, ``healthReport`` looks like:
+``healthReport`` shows only the health sources that are not ``OK``. For a station with 2 subracks and 4 tiles,
+with all sources healthy, ``healthReport`` is empty:
+
+.. code-block:: json
+
+   {}
+
+Each source that is not ``OK`` has an entry, with the name of its ``HealthState`` (``DEGRADED``, ``FAILED`` or
+``UNKNOWN``). Tiles and subracks are in the ``subracks`` and ``tiles`` dictionaries, which match the
+``k-of-n voting gate`` boxes in the diagrams above. The ``details`` key gives the reason and the remedy of each
+source that is not ``OK``.
+
+For example, if ``low-mccs/tile/s8-1-tpm02`` alone reports ``DEGRADED`` because of a high board temperature,
+``healthReport`` is:
 
 .. code-block:: json
 
    {
-     "self": 0,
-     "tile_programming_state": 0,
-     "beamformer_daisy_chain": 0,
-     "tile_data_routing": 0,
-     "beamformer_flagged_count": 0,
-     "subracks": {
-       "low-mccs/subrack/s8-1-1": 0,
-       "low-mccs/subrack/s8-1-2": 0
-     },
      "tiles": {
-       "low-mccs/tile/s8-1-tpm01": 0,
-       "low-mccs/tile/s8-1-tpm02": 0,
-       "low-mccs/tile/s8-1-tpm03": 0,
-       "low-mccs/tile/s8-1-tpm04": 0
+       "low-mccs/tile/s8-1-tpm02": "DEGRADED"
+     },
+     "details": {
+       "low-mccs/tile/s8-1-tpm02": {
+         "reason": "temperatures_board is in ATTR_WARNING",
+         "remedy": "The tile's own health checks raised this: the attributes named are outside the limits in their attribute configuration. Read them for their current values, and check the tile's logs."
+       }
      }
    }
 
-Each value is a ``HealthState``: ``OK`` = 0, ``DEGRADED`` = 1, ``FAILED`` = 2, ``UNKNOWN`` = 3. There is one entry
-per named rollup member; ``subracks`` and ``tiles`` are themselves dictionaries with one entry per configured
-device, matching the ``k-of-n voting gate`` boxes in the diagrams above.
+The overall ``healthState`` is still ``OK``. The ``tiles`` threshold is ``(1, 1, 2)``, as the diagrams above
+show. Thus one degraded tile does not degrade the station: a second degraded tile is necessary.
 
-For example, if ``low-mccs/tile/s8-1-tpm02`` alone reported ``DEGRADED``, its entry would become ``1``, but the
-overall ``healthState`` would still be ``OK``: per the ``tiles`` threshold of ``(1, 1, 2)`` shown in the diagrams
-above, a single degraded tile is not enough to degrade the whole station — a second degraded tile is needed for
-that.
+For all the sources, reasons and remedies, see :doc:`health_report`.
 
 Drilling down
 -------------

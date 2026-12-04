@@ -311,7 +311,7 @@ class Subrack(PollModel[tuple[str, ...], SubrackPollResponse]):
             )
         return (
             CommandOutcome.FAILED,
-            f"Command '{name}' failed with status '{status}'. " f"{_details(response)}",
+            f"Command '{name}' failed with status '{status}'. {_details(response)}",
             None,
         )
 

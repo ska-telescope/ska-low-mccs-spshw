@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* [THORN-357] `sonar-scan` now runs automatically on `main` only (manual elsewhere). Fixed the SonarQube config and applied some trivial code fixes for some issues found by sonarqube.
 * [THORN-831] Fix WREN simulator deployment for testing
 * [THORN-793] Fix attribute converters to handle None
 * [THORN-672] Use unsigned Tango types for MccsTile health counters that could overflow `DevShort` (maximum 32767). The firmware registers behind them are 16-bit or 32-bit unsigned counters.

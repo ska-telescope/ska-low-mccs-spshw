@@ -2565,6 +2565,24 @@ class SpsStationComponentManager(
             return self._calibration_daq_proxy, self._calibration_daq_trl
         return self._lmc_daq_proxy, self._lmc_daq_trl
 
+    def calibration_daq_path(self: SpsStationComponentManager) -> str:
+        """
+        Return the data directory of the DAQ that calibration uses.
+
+        This is the DAQ that ``_get_calibration_daq`` selects. Its Start
+        sets an ADR-55 directory with a new scan ID, so the path is
+        different for each calibration sweep. The directory stays set after
+        the DAQ stops, so a read after the acquisition still gives the path
+        of that sweep.
+
+        :return: the data directory, or an empty string if no DAQ is
+            available.
+        """
+        daq_proxy, _ = self._get_calibration_daq()
+        if daq_proxy is None or daq_proxy._proxy is None:
+            return ""
+        return json.loads(daq_proxy._proxy.getconfiguration())["directory"]
+
     @threadsafe
     def _bandpass_daq_state_changed(
         self: SpsStationComponentManager,

@@ -2673,8 +2673,13 @@ class TestMccsTile:
         assert tile_device.adminMode == AdminMode.ONLINE
         change_event_callbacks["state"].assert_change_event(DevState.UNKNOWN)
         change_event_callbacks["state"].assert_change_event(DevState.ON)
+        # Initialise publishes Initialised and then starts acquisition while
+        # writes are still rejected, so a write waits for Synchronised. A read
+        # waits only for Initialised, because currentFrame counts from the sync.
         change_event_callbacks["tile_programming_state"].assert_change_event(
-            "Initialised", lookahead=4
+            "Initialised" if write_value is None else "Synchronised",
+            lookahead=6,
+            consume_nonmatches=True,
         )
         deadline = time.time() + 20
         while time.time() < deadline:

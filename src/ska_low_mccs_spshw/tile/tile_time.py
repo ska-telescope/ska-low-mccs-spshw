@@ -6,12 +6,12 @@
 # Distributed under the terms of the BSD 3-clause new license.
 # See LICENSE for more info.
 """This module implements a class to convert from-to tile time."""
+
 from __future__ import annotations
 
 import math
 
-from time_utils import float_epoch_from_str_utc_time, str_from_float_epoch_utc_time
-
+from ..time_utils import float_epoch_from_str_utc_time, str_from_float_epoch_utc_time
 from .tile_data import TileData
 
 __all__ = [

@@ -427,43 +427,6 @@ def available_station_daqs(
     return []
 
 
-@pytest.fixture(name="available_stations")
-def available_stations_fixture(true_context: bool, station_label: str) -> list[str]:
-    """
-    Return the name of all stations available in environment.
-
-    When a True context this will return all exported stations
-    that can be pinged.
-    When in a test context we will simply return the station under test.
-
-    :param true_context: whether to test against an existing Tango deployment
-    :param station_label: the label of the station under test.
-
-    :return: the name of the station under test
-    """
-    if true_context:
-        db = tango.Database()
-        stations_exported = db.get_device_exported("low-mccs/spsstation/*")
-        _available_stations = []
-        for station in stations_exported:
-            try:
-                exp_station_instance = tango.DeviceProxy(station)
-                # Ping to check that it is available.
-                exp_station_instance.ping()
-                _available_stations.append(station)
-            except tango.DevFailed:
-                pass
-        return [
-            str(station).rsplit("low-mccs/spsstation/", maxsplit=1)[-1]
-            for station in _available_stations
-        ]
-    try:
-        tango.DeviceProxy(get_sps_station_name(station_label)).ping()
-        return [station_label]
-    except tango.DevFailed:
-        return []
-
-
 @pytest.fixture(name="available_tiles")
 def available_tiles_fixture(true_context: bool) -> list[str]:
     """
@@ -653,7 +616,6 @@ def check_against_real_context(true_context: bool) -> None:
 def station_under_test_step(
     deployment: str,
     station_label: str,
-    available_stations: list[str],
     true_context: bool,
     hw_context: bool,
 ) -> str:
@@ -667,7 +629,6 @@ def station_under_test_step(
     :param deployment: the kind of station the scenario needs:
         ``hardware`` or ``simulated``.
     :param station_label: the label of the station under test.
-    :param available_stations: the stations that can be reached.
     :param true_context: whether to test against an existing Tango deployment
     :param hw_context: whether the deployment is against real hardware.
 
@@ -679,10 +640,15 @@ def station_under_test_step(
         pytest.skip("This needs to be run in a true-context")
     if (deployment == "hardware") != hw_context:
         pytest.skip(f"This scenario needs a {deployment} station.")
-    if station_label not in available_stations:
+    # Only the station under test matters, so ping it directly rather than
+    # every exported station in the (possibly shared) Tango DB.
+    station_trl = get_sps_station_name(station_label)
+    try:
+        tango.DeviceProxy(station_trl).ping()
+    except tango.DevFailed:
         pytest.fail(
-            f"Station under test {station_label!r} is not reachable. "
-            f"Set STATION_LABEL to one of {available_stations}."
+            f"Station under test {station_trl} is not reachable. "
+            "Check STATION_LABEL and TANGO_HOST."
         )
     return station_label
 

@@ -5449,3 +5449,70 @@ def test_simulator_group_poll_only_emits_polled_group(group: str) -> None:
         tile_health_structure=health,
     )
     assert set(tile.emitted) == _signals_for(group)
+
+
+# pylint: disable=too-many-arguments
+def test_pps_delay_correction_property_reaches_tpm(
+    tile_id: int,
+    mock_subrack_device_proxy: unittest.mock.Mock,
+    db_temperature_thresholds: dict[str, Any],
+    db_voltage_thresholds: dict[str, Any],
+    db_current_thresholds: dict[str, Any],
+) -> None:
+    """
+    Test that the PpsDelayCorrection property is applied when the TPM initialises.
+
+    This uses the real MccsTile, so its own create_component_manager
+    forwards the property. ppsDelayCorrection reads the correction back
+    from the TPM.
+
+    :param tile_id: the ID of the tile under test
+    :param mock_subrack_device_proxy: a mock proxy to the subrack Tango
+        device.
+    :param db_temperature_thresholds: fixture containing the mocked temperature
+        thresholds in db at point of startup.
+    :param db_voltage_thresholds: fixture containing the mocked voltage
+        thresholds in db at point of startup.
+    :param db_current_thresholds: fixture containing the mocked current
+        thresholds in db at point of startup.
+    """
+    correction = 5
+    callbacks = MockTangoEventCallbackGroup(
+        "tile_programming_state", "pps_delay_correction", timeout=30.0
+    )
+    mock_subrack_device_proxy.configure_mock(tpm1PowerState=PowerState.ON)
+    with patch(
+        "ska_low_mccs_spshw.tile.tile_device._get_firmware_threshold_db_connection"
+    ) as mock_get_db_connection:
+        mock_db = mock_get_db_connection.return_value
+        mock_db.get_device_attribute_property.return_value = {
+            "temperatures": db_temperature_thresholds,
+            "voltages": db_voltage_thresholds,
+            "currents": db_current_thresholds,
+        }
+        harness = SpsTangoTestHarness()
+        harness.add_mock_subrack_device(1, mock_subrack_device_proxy)
+        harness.add_tile_device(
+            tile_id,
+            define_parent_trl=False,
+            properties={"PpsDelayCorrection": correction},
+        )
+        with harness as context:
+            tile_device = context.get_tile_device(tile_id)
+            tile_device.subscribe_event(
+                "tileProgrammingState",
+                EventType.CHANGE_EVENT,
+                callbacks["tile_programming_state"],
+            )
+            tile_device.subscribe_event(
+                "ppsDelayCorrection",
+                EventType.CHANGE_EVENT,
+                callbacks["pps_delay_correction"],
+            )
+            tile_device.adminMode = AdminMode.ONLINE
+            callbacks["tile_programming_state"].assert_change_event(
+                "Synchronised", lookahead=8, consume_nonmatches=True
+            )
+            callbacks["pps_delay_correction"].assert_change_event(
+                correction, lookahead=8, consume_nonmatches=True
+            )

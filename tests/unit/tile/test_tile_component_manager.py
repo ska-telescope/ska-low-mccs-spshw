@@ -2059,11 +2059,13 @@ class TestStaticSimulator:  # pylint: disable=too-many-public-methods
         tile_simulator.get_firmware_list.side_effect = Exception("mocked exception")
         _ = tile_component_manager.firmware_available
 
+    @pytest.mark.parametrize("pps_delay_correction", [3])
     def test_initialise(
         self: TestStaticSimulator,
         tile_component_manager: TileComponentManager,
         tile_simulator: TileSimulator,
         callbacks: MockCallableGroup,
+        pps_delay_correction: int,
     ) -> None:
         """
         When we initialise the tile the mockedTPM gets the correct calls.
@@ -2072,6 +2074,8 @@ class TestStaticSimulator:  # pylint: disable=too-many-public-methods
         :param tile_simulator: A mock object representing
             a simulated tile (`TileSimulator`)
         :param callbacks: dictionary of mock callbacks
+        :param pps_delay_correction: the PPS delay correction the
+            tile_component_manager was constructed with.
 
         Test cases:
         * Initialise called on a programmed TPM
@@ -2102,6 +2106,7 @@ class TestStaticSimulator:  # pylint: disable=too-many-public-methods
 
         # Assert
         assert tile_component_manager.firmware_name == "tpm_firmware_13.1.0.bit"
+        assert tile_simulator.pps_correction == pps_delay_correction
         # check the fpga time is moving
         initial_time2 = tile_component_manager.fpgas_time
         time.sleep(1.5)
@@ -2140,6 +2145,37 @@ class TestStaticSimulator:  # pylint: disable=too-many-public-methods
         # Check TpmStatus is UNPROGRAMMED.
         with tile_component_manager._hardware_lock:
             assert tile_component_manager.tpm_status == TpmStatus.UNPROGRAMMED
+
+    @pytest.mark.parametrize("correction", [-129, 128])
+    def test_initialise_rejects_out_of_range_pps_delay_correction(
+        self: TestStaticSimulator,
+        tile_component_manager: TileComponentManager,
+        tile_simulator: TileSimulator,
+        callbacks: MockCallableGroup,
+        correction: int,
+    ) -> None:
+        """
+        Test that initialise fails before any hardware work for a bad correction.
+
+        :param tile_component_manager: The tile_component_manager under test.
+        :param tile_simulator: A mock object representing
+            a simulated tile (`TileSimulator`)
+        :param callbacks: dictionary of mock callbacks
+        :param correction: an out of range PPS delay correction.
+        """
+        tile_simulator.connect()
+        tile_component_manager.set_pps_delay_correction(correction)
+        tile_simulator.erase_fpgas = unittest.mock.Mock()  # type: ignore[assignment]
+        tile_simulator.initialise = unittest.mock.Mock()  # type: ignore[assignment]
+
+        tile_component_manager.initialise(
+            force_reprogramming=True, task_callback=callbacks["task"]
+        )
+
+        callbacks["task"].assert_call(status=TaskStatus.IN_PROGRESS)
+        callbacks["task"].assert_call(status=TaskStatus.FAILED, result=Anything)
+        tile_simulator.erase_fpgas.assert_not_called()
+        tile_simulator.initialise.assert_not_called()
 
     def test_initialise_beamformer_with_invalid_input(
         self: TestStaticSimulator,

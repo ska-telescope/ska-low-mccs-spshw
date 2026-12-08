@@ -621,6 +621,7 @@ class SpsTangoTestHarness:
         device_class: type[Device] | str = "ska_low_mccs_spshw.MccsTile",
         use_attributes_for_health: bool = False,
         define_parent_trl: bool = True,
+        properties: dict[str, Any] | None = None,
     ) -> None:
         """
         Add a tile Tango device to the test harness.
@@ -635,8 +636,9 @@ class SpsTangoTestHarness:
         :param use_attributes_for_health: True to use new healthModel.
         :param define_parent_trl: True if we want to define the parentTRL.
             you may want to disable for unittests.
+        :param properties: extra device properties to set.
         """
-        optional_properties = {}
+        optional_properties = dict(properties or {})
         if define_parent_trl:
             optional_properties.update(
                 {"ParentTRL": get_sps_station_name(self._station_label)}

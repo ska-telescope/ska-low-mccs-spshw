@@ -64,6 +64,8 @@ __all__ = ["TileComponentManager"]
 FIRMWARE_NAME = "tpm_firmware_13.1.0.bit"
 _POWER_COMMAND_TIMEOUT: Final[int] = 20  # seconds
 _MAX_BEAMS: Final[int] = 48  # Max hardware station beams supported per tile
+# The TPM API stops initialise part way through for a correction outside this range.
+_PPS_DELAY_CORRECTION_RANGE: Final = range(-128, 128)
 # ARP table entries per 40G core in the firmware shipped with this release
 _NUMBER_OF_ARP_TABLE_ENTRIES: Final[int] = 10
 
@@ -212,6 +214,7 @@ class TileComponentManager(
         poll_timeout: float = 6.0,
         power_callback_timeout: float = 6.0,
         lock_starvation_timeout: float = 120.0,
+        pps_delay_correction: int = 0,
     ) -> None:
         """
         Initialise a new instance.
@@ -262,6 +265,8 @@ class TileComponentManager(
         :param lock_starvation_timeout: if polls are continuously skipped
             because the hardware serialisation lock is busy for longer than
             this many seconds, report the component as faulty.
+        :param pps_delay_correction: the correction to the PPS delay to apply
+            when the TPM initialises, in 1.25 ns units.
         """
         self._subrack_fqdn = subrack_fqdn
         self._subrack_says_tpm_power: PowerState = PowerState.UNKNOWN
@@ -294,7 +299,7 @@ class TileComponentManager(
         self._request_provider: Optional[TileRequestProvider] = None
         self.src_ip_40g_fpga1: str | None = None
         self.src_ip_40g_fpga2: str | None = None
-        self._pps_delay_correction: int = 0
+        self._pps_delay_correction: int = pps_delay_correction
         self._fpga_reference_time = 0
         self._initial_pps_delay: int | None = None
         self._forty_gb_core_list: list = []
@@ -1593,7 +1598,14 @@ class TileComponentManager(
             for complete initialisation
         :param pps_delay_correction: the delay correction to apply to the
             pps signal.
+
+        :raises ValueError: if the PPS delay correction is out of range.
         """
+        if pps_delay_correction not in _PPS_DELAY_CORRECTION_RANGE:
+            raise ValueError(
+                f"PPS delay correction {pps_delay_correction} is outside "
+                "the TPM range of -128 to 127"
+            )
         with self._initialising():
             with acquire_timeout(
                 self._hardware_lock, self._default_lock_timeout, raise_exception=True

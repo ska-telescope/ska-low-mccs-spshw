@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* [THORN-839] Add the MccsTile `PpsDelayCorrection` property, in 1.25 ns units. MccsTile applies it to the PPS delay when it initialises the TPM. A write to the `ppsDelayCorrection` attribute still replaces it until the next `Init`. Initialise fails before it changes the TPM if the correction is outside -128 to 127, because the TPM API would stop part way through.
 * [THORN-357] `sonar-scan` now runs automatically on `main` only (manual elsewhere). Fixed the SonarQube config and applied some trivial code fixes for some issues found by sonarqube.
 * [THORN-831] Fix WREN simulator deployment for testing
 * [THORN-793] Fix attribute converters to handle None

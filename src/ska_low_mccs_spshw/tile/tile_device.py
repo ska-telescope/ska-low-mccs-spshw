@@ -710,6 +710,14 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
         default_value=[0.0] * 32,  # Default no offsets
         doc="Delays in nanoseconds to account for static delay missmatches.",
     )
+    PpsDelayCorrection = device_property(
+        dtype=int,
+        default_value=0,
+        doc=(
+            "Correction to the PPS delay in 1.25 ns units, applied when the "
+            "TPM initialises. The TPM accepts values from -128 to 127."
+        ),
+    )
 
     DefaultLockTimeout = device_property(dtype=float, default_value=0.4)
     PollLockTimeout = device_property(
@@ -1298,6 +1306,7 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
             f"\tPollRate: {self.PollRate}\n"
             f"\tPreaduAttenuation: {self.PreaduAttenuation}\n"
             f"\tStaticDelays: {self.StaticDelays}\n"
+            f"\tPpsDelayCorrection: {self.PpsDelayCorrection}\n"
             f"\tUseAttributesForHealth: {self.UseAttributesForHealth}\n"
         )
         self.logger.info(
@@ -1518,6 +1527,7 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
             poll_timeout=self.PollLockTimeout,
             power_callback_timeout=self.PowerCallbackLockTimeout,
             lock_starvation_timeout=self.PollLockStarvationTimeout,
+            pps_delay_correction=self.PpsDelayCorrection,
         )
 
     # ----------

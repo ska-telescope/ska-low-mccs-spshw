@@ -231,6 +231,7 @@ def tpm_cpld_port_fixture() -> int:
 
 PREADU_ATTENUATION: Final = [20.0] * 32
 STATIC_TIME_DELAYS: Final = [2.5] * 32
+PPS_DELAY_CORRECTION: Final = 0
 
 
 @pytest.fixture(name="preadu_attenuation")
@@ -251,6 +252,16 @@ def static_time_delays_fixture() -> list[float]:
     :return: the preADU attenuation to set on the tile under test.
     """
     return STATIC_TIME_DELAYS
+
+
+@pytest.fixture(name="pps_delay_correction")
+def pps_delay_correction_fixture() -> int:
+    """
+    Return the PPS delay correction to set on the tile under test.
+
+    :return: the PPS delay correction to set on the tile under test.
+    """
+    return PPS_DELAY_CORRECTION
 
 
 @pytest.fixture(name="tile_simulator")
@@ -277,6 +288,7 @@ def tile_component_manager_fixture(
     tpm_cpld_port: int,
     preadu_attenuation: list[float],
     static_time_delays: list[float],
+    pps_delay_correction: int,
     subrack_id: int,
     subrack_tpm_id: int,
     callbacks: MockCallableGroup,
@@ -295,6 +307,7 @@ def tile_component_manager_fixture(
     :param tpm_cpld_port: the port at which the tile is accessed for control
     :param preadu_attenuation: the preADU attenuation to set on the tile.
     :param static_time_delays: the static delays offset to apply to the tile.
+    :param pps_delay_correction: the PPS delay correction to apply to the tile.
     :param subrack_id: ID of the subrack that controls power to this tile
     :param subrack_tpm_id: This tile's position in its subrack
     :param poll_rate: the polling rate
@@ -321,6 +334,7 @@ def tile_component_manager_fixture(
         callbacks["component_state"],
         callbacks["attribute_state"],
         tile_simulator,
+        pps_delay_correction=pps_delay_correction,
     )
 
 

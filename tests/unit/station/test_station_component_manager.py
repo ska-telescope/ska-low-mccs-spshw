@@ -1591,6 +1591,12 @@ def test_power_state_transitions(
             health_details=Anything,
             lookahead=100,
         )
+        # The STANDBY and OFF rules below need every subrack's power.
+        callbacks["component_state"].assert_call(
+            device_name=subrack._name,
+            power=PowerState.ON,
+            lookahead=100,
+        )
 
     for tile in station_component_manager._tile_proxies.values():
         assert tile._proxy is not None
@@ -1899,7 +1905,7 @@ def test_pps_delay_spread(
             "Unprogrammed",
             "Unprogrammed",
         ],
-        lookahead=50,
+        lookahead=100,
     )
 
     assert station_component_manager._pps_delays == expected_delays
@@ -1991,7 +1997,7 @@ def test_beamformer_table(
     # Component state callback is getting called by many many sources.
     callbacks["component_state"].assert_call(
         beamformerTable=tile_initial_beamformer_table,
-        lookahead=60,
+        lookahead=100,
         consume_nonmatches=True,
     )
     callbacks["component_state"].assert_call(
@@ -2234,7 +2240,7 @@ def test_pointing_delays(
     # Large lookahead as this is only done once we got data for all TPMs
     callbacks["component_state"].assert_call(
         pointingdelays=expected_call,
-        lookahead=60,
+        lookahead=100,
     )
 
 

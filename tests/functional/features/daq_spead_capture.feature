@@ -17,12 +17,13 @@ Feature: Receiving SPEAD packets.
   #  - Daq will receive these packets.
 
   # Notes:
-  # - This test is skipped if not a true context
+  # - Each scenario is tagged with the kind of station it needs.
 
-  @XTP-34316
-  Scenario Outline: Sending SPEAD packets to be captured by DAQ
-    Given this test is running against a <deployment> station.
-    And the DAQ is available
+  # Hardware TPMs send burst channel data where the simulator sends
+  # integrated channel data, so the expected mode depends on deployment.
+  @XTP-34316 @simulated
+  Scenario Outline: Sending SPEAD packets to be captured by DAQ on a simulated station
+    Given the DAQ is available
     And the DAQ has no consumers running
     And the Tile is available
     And the Subrack is available
@@ -31,12 +32,21 @@ Feature: Receiving SPEAD packets.
     When MccsTile sends <data_type> data type
     Then Daq receives data <daq_modes_of_interest>
 
-    # Hardware TPMs send burst channel data where the simulator sends
-    # integrated channel data, so the expected mode depends on deployment.
     Examples: modes of interest
-      | daq_modes_of_interest   | data_type | no_of_tiles | deployment |
-      | INTEGRATED_CHANNEL_DATA | channel   | 16          | simulated  |
-      | CHANNEL_DATA            | channel   | 16          | hardware   |
+      | daq_modes_of_interest   | data_type | no_of_tiles |
+      | INTEGRATED_CHANNEL_DATA | channel   | 16          |
 
+  @XTP-34316 @hardware
+  Scenario Outline: Sending SPEAD packets to be captured by DAQ on a hardware station
+    Given the DAQ is available
+    And the DAQ has no consumers running
+    And the Tile is available
+    And the Subrack is available
+    And DAQ is ready to receive <daq_modes_of_interest> data type.
+    And MccsTile is routed to daq
+    When MccsTile sends <data_type> data type
+    Then Daq receives data <daq_modes_of_interest>
 
-
+    Examples: modes of interest
+      | daq_modes_of_interest | data_type | no_of_tiles |
+      | CHANNEL_DATA          | channel   | 16          |

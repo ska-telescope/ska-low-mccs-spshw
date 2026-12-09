@@ -1,9 +1,9 @@
+@true_context
 Feature: Test tile firmware writes
     Test the tile firmware writes and interactions with the database.
 
     Background:
-        Given an SPS deployment against a real context
-        And the SpsStation and tiles are ON
+        Given the SpsStation and tiles are ON
         And we reached into the database and altered a threshold
 
     Scenario: Tile firmware thresholds checked after restart

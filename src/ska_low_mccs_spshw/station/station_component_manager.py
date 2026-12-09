@@ -2997,10 +2997,12 @@ class SpsStationComponentManager(
                 task_callback, task_abort_event
             )
 
-        if result_code == ResultCode.OK and not all(
-            power_state == PowerState.ON
-            for power_state in self._tile_power_states.values()
-        ):
+        # Always run this, even when every tile is already powered: it
+        # powers on only the tiles that need it, but it also waits for every
+        # tile to be Synchronised. A powered tile may still be running the
+        # initialise it starts by itself, and it rejects the attribute writes
+        # below until that finishes.
+        if result_code == ResultCode.OK:
             self.logger.info("Starting on sequence on tiles")
             result_code, failure_step = self._turn_on_tiles(
                 task_callback, task_abort_event

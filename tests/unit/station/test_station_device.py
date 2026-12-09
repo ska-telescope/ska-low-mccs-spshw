@@ -437,9 +437,9 @@ def test_On(
     station_device.MockSubracksOn()
     station_device.MockTilesOn()
 
-    # Some commands require tile programming state to be Initialised or Synchronised
+    # On waits for every tile to be Synchronised before configuring them.
     for mock_tile_proxy in mock_tile_device_proxies:
-        mock_tile_proxy.tileProgrammingState = "Initialised"
+        mock_tile_proxy.tileProgrammingState = "Synchronised"
 
     # The mock takes a non-negligible amount of time to write attributes
     # Brief sleep needed to allow it to write the tileProgrammingState

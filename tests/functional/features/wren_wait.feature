@@ -1,9 +1,9 @@
+@simulated
 Feature: Test WREN wait functionality
     Test the station's WREN wait functionality during initialisation
 
     Scenario: Station waits for WREN during initialisation when enabled
-        Given an SPS deployment against a real context
-        And the WREN simulator is present
+        Given the WREN simulator is present
         And the SpsStation has a WREN TRL
         And the SpsStation WRENHealthCheckFailOnTimeout is True
         And the SpsStation is in AdminMode.ONLINE
@@ -14,8 +14,7 @@ Feature: Test WREN wait functionality
         And the station is in DevState.ON
 
     Scenario: Station times out waiting for WREN when enabled
-        Given an SPS deployment against a real context
-        And the WREN simulator is present
+        Given the WREN simulator is present
         And the SpsStation has a WREN TRL
         And the SpsStation WRENHealthCheckFailOnTimeout is True
         And the SpsStation WRENHealthCheckTimeout is set to 5 seconds
@@ -26,8 +25,7 @@ Feature: Test WREN wait functionality
         Then the Initialise command fails
 
     Scenario: Station ignores WREN timeout during initialisation when disabled
-        Given an SPS deployment against a real context
-        And the WREN simulator is present
+        Given the WREN simulator is present
         And the SpsStation has a WREN TRL
         And the SpsStation WRENHealthCheckFailOnTimeout is False
         And the SpsStation WRENHealthCheckTimeout is set to 5 seconds

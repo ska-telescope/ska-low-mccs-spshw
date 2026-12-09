@@ -27,10 +27,9 @@ from tests.functional.conftest import (
 )
 from tests.harness import (
     REAL_DAQ_STATION_LABEL,
+    SpsTangoTestHarnessContext,
     get_lmc_daq_name,
     get_station_label,
-    get_subrack_name,
-    get_tile_name,
 )
 
 from ..test_tools import retry_communication
@@ -93,41 +92,51 @@ def clear_hdf5_directory(hdf5_directory: str) -> None:
 
 
 @given("the DAQ is available", target_fixture="daq_device")
-def daq_device_fixture(station_name: str) -> tango.DeviceProxy:
+def daq_device_fixture(
+    functional_test_context: SpsTangoTestHarnessContext, station_name: str
+) -> tango.DeviceProxy:
     """
     Return a ``tango.DeviceProxy`` to the DAQ device under test.
 
+    :param functional_test_context: the test context of the devices
+        under test.
     :param station_name: the name of the station under test.
 
     :return: a ``tango.DeviceProxy`` to the DAQ device under test.
     """
-    return tango.DeviceProxy(get_lmc_daq_name(station_name))
+    return functional_test_context.get_device(get_lmc_daq_name(station_name))
 
 
 @given("the Tile is available", target_fixture="tile_device")
-def tile_device_fixture(station_name: str, tile_id: int) -> str:
+def tile_device_fixture(
+    functional_test_context: SpsTangoTestHarnessContext, tile_id: int
+) -> tango.DeviceProxy:
     """
     Return a ``tango.DeviceProxy`` to the Tile device under test.
 
-    :param station_name: the name of the station under test.
+    :param functional_test_context: the test context of the devices
+        under test.
     :param tile_id: the id of the tile used in this test.
 
     :return: a ``tango.DeviceProxy`` to the Tile device under test.
     """
-    return tango.DeviceProxy(get_tile_name(tile_id, station_name))
+    return functional_test_context.get_tile_device(tile_id)
 
 
 @given("the Subrack is available", target_fixture="subrack_device")
-def subrack_device_fixture(station_name: str, subrack_id: int) -> str:
+def subrack_device_fixture(
+    functional_test_context: SpsTangoTestHarnessContext, subrack_id: int
+) -> tango.DeviceProxy:
     """
     Return a ``tango.DeviceProxy`` to the subrack device under test.
 
-    :param station_name: the name of the station under test.
+    :param functional_test_context: the test context of the devices
+        under test.
     :param subrack_id: the id of the subrack used in this test.
 
     :return: a ``tango.DeviceProxy`` to the subrack device under test.
     """
-    return tango.DeviceProxy(get_subrack_name(subrack_id, station_name))
+    return functional_test_context.get_subrack_device(subrack_id)
 
 
 @given(parsers.parse("DAQ is ready to receive {data_type} data type."))

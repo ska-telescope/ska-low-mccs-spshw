@@ -33,7 +33,7 @@ from ska_tango_testing.mock.placeholders import Anything
 from ska_tango_testing.mock.tango import MockTangoEventCallbackGroup
 
 from tests.functional.conftest import verify_bandpass_state
-from tests.harness import get_bandpass_daq_name
+from tests.harness import SpsTangoTestHarnessContext, get_bandpass_daq_name
 from tests.test_tools import AttributeWaiter, wait_for_lrc_result
 
 RFC_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
@@ -553,16 +553,19 @@ def all_tpms_directly_transition_to_synchronised_state(
 
 @pytest.fixture(name="bandpass_daq_device")
 def bandpass_daq_device_fixture(
+    functional_test_context: SpsTangoTestHarnessContext,
     station_label: str,
 ) -> tango.DeviceProxy:
     """
     Return a proxy to the bandpass DAQ receiver device.
 
+    :param functional_test_context: the test context of the devices
+        under test.
     :param station_label: the label of the station under test.
 
     :returns: a ``tango.DeviceProxy`` to the bandpass DAQ device.
     """
-    return tango.DeviceProxy(get_bandpass_daq_name(station_label))
+    return functional_test_context.get_device(get_bandpass_daq_name(station_label))
 
 
 @then("the station becomes synchronised")
@@ -780,6 +783,7 @@ def _stress_beamformer_running_for_channels(
 @pytest.fixture(name="stressed_tiles")
 def stressed_tiles_fixture(
     station_tiles: list[tango.DeviceProxy],
+    true_context: bool,
 ) -> Iterator[None]:
     """
     Configure station tiles for stress testing.
@@ -788,8 +792,15 @@ def stressed_tiles_fixture(
     each tile, waits for the expected state transitions, and restores
     the original configuration after the test.
 
+    In a test context the tiles are left as the harness started them:
+    the new properties would have to be written to a Tango database for
+    ``init()`` to read, and there is none. The harness tiles already
+    poll every 0.01 s, faster than the 0.05 s set here.
+
     :param station_tiles: A list containing the ``tango.DeviceProxy``
         of the exported tiles. Or Empty list if no devices exported.
+    :param true_context: whether to test against an existing Tango
+        deployment.
 
     :yields: before teardown.
 
@@ -804,6 +815,10 @@ def stressed_tiles_fixture(
         tango.DevState.UNKNOWN,
         tango.DevState.ON,
     ]
+
+    if not true_context:
+        yield
+        return
 
     original_properties = []
 
@@ -1205,6 +1220,7 @@ def spsstation_attributes_present_off_tile(
     target_fixture="fanout_expectations",
 )
 def write_distinct_fanout_values(
+    functional_test_context: SpsTangoTestHarnessContext,
     station: tango.DeviceProxy,
     station_tiles: list[tango.DeviceProxy],
     attribute: str,
@@ -1220,6 +1236,8 @@ def write_distinct_fanout_values(
       property order (the order the tile fanout group was built from).
     - ``staticTimeDelays`` is sliced by each tile's own ``logicalTileId``.
 
+    :param functional_test_context: the test context of the devices
+        under test.
     :param station: station device under test.
     :param station_tiles: List of TPM DeviceProxies.
     :param attribute: name of the fanout attribute under test.
@@ -1240,7 +1258,9 @@ def write_distinct_fanout_values(
         # Small ordinal values: preADU levels are a physical attenuator
         # setting (realistically 0-31.5 dB), so this must stay in range
         # regardless of station size, while still differing per tile.
-        fqdns = list(station.get_property("TileFQDNs")["TileFQDNs"])
+        fqdns = functional_test_context.get_device_property(
+            station.dev_name(), "TileFQDNs"
+        )
         per_fqdn = {
             fqdn: np.array([float(i)] * ADC_CHANNELS) for i, fqdn in enumerate(fqdns)
         }
@@ -1291,6 +1311,7 @@ def write_distinct_fanout_values(
 
 @then(parsers.parse("each tile reads back the correct {attribute} value"))
 def check_fanout_value_on_each_tile(
+    functional_test_context: SpsTangoTestHarnessContext,
     station_tiles: list[tango.DeviceProxy],
     fanout_expectations: dict[str, Any],
     attribute: str,
@@ -1298,6 +1319,8 @@ def check_fanout_value_on_each_tile(
     """
     Check each tile reads back the correct value for a fanout attribute.
 
+    :param functional_test_context: the test context of the devices
+        under test.
     :param station_tiles: List of TPM DeviceProxies.
     :param fanout_expectations: mapping from tile ``dev_name()`` to the
         value expected to be read back from that tile.
@@ -1311,10 +1334,12 @@ def check_fanout_value_on_each_tile(
             # fitted, otherwise hardware reads back 0 for that channel. With
             # only one of the two preADUs fitted, half the channels are
             # zeroed rather than all of them.
-            # get_property() only returns explicitly-stored DB values; when
-            # unset it returns [], whereas the device itself falls back to
-            # its device_property default of [True, True].
-            raw_pre_adu_fitted = tile.get_property("PreAduFitted")["PreAduFitted"]
+            # Only explicitly-set values are returned; when unset this is
+            # [], whereas the device itself falls back to its
+            # device_property default of [True, True].
+            raw_pre_adu_fitted = functional_test_context.get_device_property(
+                tile.dev_name(), "PreAduFitted"
+            )
             pre_adu_fitted = (
                 [value.lower() == "true" for value in raw_pre_adu_fitted]
                 if raw_pre_adu_fitted

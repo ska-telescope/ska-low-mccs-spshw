@@ -12,10 +12,10 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import queue
 import re
 import time
-import warnings
 from time import sleep
 from typing import Any, Callable, Iterator
 from unittest.mock import patch
@@ -24,12 +24,13 @@ import _pytest
 import numpy as np
 import pytest
 import tango
-from pytest_bdd import given, parsers
+import tango.test_context
+import yaml
 from ska_control_model import AdminMode
 from ska_tango_testing.mock.tango import MockTangoEventCallbackGroup
 
+from ska_low_mccs_spshw.subrack import SubrackData, SubrackSimulator
 from tests.harness import (
-    DEFAULT_STATION_LABEL,
     SpsTangoTestHarness,
     SpsTangoTestHarnessContext,
     get_sps_station_name,
@@ -37,8 +38,12 @@ from tests.harness import (
 )
 
 from ..test_tools import AttributeWaiter
+from .environment import ENVIRONMENT_KEY, REQUIREMENTS, Environment, unmet_requirements
 
 TIMEOUT = 90  # Used in wait for obsState and lrcs to finish
+
+# Seconds the in-process Tango test context may take to start its devices.
+TEST_CONTEXT_STARTUP_TIMEOUT = 30.0
 
 
 # TODO: https://github.com/pytest-dev/pytest-forked/issues/67
@@ -88,7 +93,7 @@ def pytest_addoption(
 
 def pytest_configure(config: pytest.Config) -> None:
     """
-    Register the markers used by the functional tests.
+    Register the functional test markers and resolve the environment.
 
     :param config: the pytest config.
     """
@@ -96,17 +101,63 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers",
         "subrack_api: subrack web API tests, only run with --subrack-api",
     )
+    for name, (description, _) in REQUIREMENTS.items():
+        config.addinivalue_line("markers", f"{name}: {description}")
+    environment = Environment.from_config(config)
+    config.stash[ENVIRONMENT_KEY] = environment
+
+    if environment is Environment.TEST_CONTEXT:
+        # The test context starts the station, subrack and tile devices in a
+        # thread of this process. pytango gives that server 5 s to report its
+        # port, which these devices often miss, so the context fails with
+        # "stuck at initialization". ska_tango_testing exposes no timeout,
+        # so raise the class default it uses.
+        tango.test_context.MultiDeviceTestContext.thread_timeout = (
+            TEST_CONTEXT_STARTUP_TIMEOUT
+        )
+
+
+def pytest_report_header(config: pytest.Config) -> list[str]:
+    """
+    Report what this run targets, so that every log shows it.
+
+    :param config: the pytest config.
+
+    :return: lines to add to the report header.
+    """
+    return [
+        f"functional environment: {config.stash[ENVIRONMENT_KEY].value}, "
+        # Test modules may override the default station, so only report
+        # the station when STATION_LABEL pins it for the whole run.
+        f"station: {os.getenv('STATION_LABEL') or 'module default'}, "
+        f"subrack: {os.getenv('SUBRACK_ID') or 'auto'}, "
+        f"tile: {os.getenv('TILE_ID') or 'auto'}"
+    ]
 
 
 def pytest_collection_modifyitems(
     config: pytest.Config, items: list[pytest.Item]
 ) -> None:
     """
-    Deselect the subrack web API tests unless they have a target.
+    Skip tests the environment cannot run, and deselect subrack API tests.
+
+    Tier markers (``true_context``, ``hardware``, ``simulated``) are
+    checked here, at collection, so that a test that cannot run is skipped
+    before any of its fixtures are set up.
 
     :param config: the pytest config.
     :param items: the collected tests.
     """
+    env = config.stash[ENVIRONMENT_KEY]
+    for item in items:
+        reasons = unmet_requirements(
+            {marker.name for marker in item.iter_markers()}, env
+        )
+        if reasons:
+            item.add_marker(
+                pytest.mark.skip(reason=f"{'; '.join(reasons)}; this is {env.value}")
+            )
+
     if config.getoption("--subrack-api") is not None:
         return
     deselected = [item for item in items if item.get_closest_marker("subrack_api")]
@@ -145,6 +196,21 @@ def nof_channels_fixture() -> int:
     return 384
 
 
+@pytest.fixture(name="subrack_simulator")
+def subrack_simulator_fixture(
+    subrack_simulator_config: dict[str, Any],
+) -> SubrackSimulator:
+    """
+    Return a subrack simulator.
+
+    :param subrack_simulator_config: a keyword dictionary that specifies
+        the desired configuration of the simulator backend.
+
+    :return: a subrack simulator.
+    """
+    return SubrackSimulator(bios_version="1.8.0", **subrack_simulator_config)
+
+
 @pytest.fixture(name="nof_pols")
 def nof_pols_fixture() -> int:
     """
@@ -157,132 +223,71 @@ def nof_pols_fixture() -> int:
     return 4
 
 
-@pytest.fixture(name="stations_devices_exported")
-def station_devices_exported_fixture(
-    station_tiles: list[tango.DeviceProxy],
-    station_subracks: list[tango.DeviceProxy],
-    station: tango.DeviceProxy,
-    station_daqs: list[tango.DeviceProxy],
-) -> list[tango.DeviceProxy]:
+@pytest.fixture(name="station_devices")
+def station_devices_fixture(
+    functional_test_context: SpsTangoTestHarnessContext,
+) -> dict[str, list[tango.DeviceProxy]]:
     """
-    Fixture containing a DeviceProxy for all station devices.
+    Return the devices of the station under test, by group.
 
-    :param station_tiles: A list containing the ``tango.DeviceProxy``
-        of the station tiles. Or Empty list if no devices found.
-    :param station_subracks: A list containing the ``tango.DeviceProxy``
-        of the stations subracks. Or Empty list if no devices found.
-    :param station: A ``tango.DeviceProxy`` to the stations under test.
-    :param station_daqs: A list containing the ``tango.DeviceProxy``
-         of the stations daqs. Or Empty list if no devices found.
+    These are the devices the station is configured with: the ones the
+    harness started in a test context, or those named by the station's
+    properties in a deployment.
 
-    :returns: A list of DeviceProxy for available station devices.
+    :param functional_test_context: the test context of the devices
+        under test.
+
+    :return: lists of device proxies, keyed by "Station", "Tiles",
+        "Subracks" and "DAQs".
     """
-    stations = [station] if station is not None else []
-    return station_tiles + station_subracks + stations + station_daqs
+    return functional_test_context.get_station_devices()
 
 
 @pytest.fixture(name="station")
 def station_fixture(
-    station_label: str, true_context: bool
-) -> Iterator[tango.DeviceProxy | None]:
+    station_devices: dict[str, list[tango.DeviceProxy]],
+) -> tango.DeviceProxy:
     """
-    Fixture containing a proxy to the station under test.
+    Return a proxy to the station under test.
 
-    :param station_label: the names of the station we are testing against.
-    :param true_context: Whether we are testing against a real deployment.
+    :param station_devices: the devices of the station under test.
 
-    :yields: a proxy to the station under test.
+    :return: a proxy to the station under test.
     """
-    if not true_context:
-        yield None
-        return
-    yield tango.DeviceProxy(get_sps_station_name(station_label))
-
-
-@pytest.fixture(name="sps_devices_exported")
-def sps_devices_exported_fixture(
-    exported_tiles: list[tango.DeviceProxy],
-    exported_subracks: list[tango.DeviceProxy],
-    exported_stations: list[tango.DeviceProxy],
-    exported_daqs: list[tango.DeviceProxy],
-    exported_pdus: list[tango.DeviceProxy],
-) -> list[tango.DeviceProxy]:
-    """
-    Fixture containing a DeviceProxy for all sps devices.
-
-    :param exported_tiles: A list containing the ``tango.DeviceProxy``
-        of the exported tiles. Or Empty list if no devices exported.
-    :param exported_subracks: A list containing the ``tango.DeviceProxy``
-        of the exported subracks. Or Empty list if no devices exported.
-    :param exported_stations: A list containing the ``tango.DeviceProxy``
-        of the exported stations. Or Empty list if no devices exported.
-    :param exported_daqs: A list containing the ``tango.DeviceProxy``
-         of the exported daqs. Or Empty list if no devices exported.
-    :param exported_pdus: A list containing the ``tango.DeviceProxy``
-         of the exported pdus. Or Empty list if no devices exported.
-
-    :returns: A list of DeviceProxy for exported sps devices.
-    """
-    return (
-        exported_tiles
-        + exported_subracks
-        + exported_stations
-        + exported_daqs
-        + exported_pdus
-    )
-
-
-@pytest.fixture(name="exported_tiles")
-def exported_tiles_fixture(true_context: bool) -> list[tango.DeviceProxy]:
-    """
-    Return a list with a DeviceProxy to the tiles under test.
-
-    :param true_context: whether to test against an existing Tango deployment
-
-    :return: A list containing the ``tango.DeviceProxy`` of the exported tiles.
-        Or Empty list if no devices exported.
-    """
-    if true_context:
-        return [
-            tango.DeviceProxy(trl)
-            for trl in tango.Database().get_device_exported("low-mccs/tile/*")
-        ]
-    return []
+    return station_devices["Station"][0]
 
 
 @pytest.fixture(name="station_tiles")
-def available_station_tiles(
-    true_context: bool, station_label: str
+def station_tiles_fixture(
+    station_devices: dict[str, list[tango.DeviceProxy]],
 ) -> list[tango.DeviceProxy]:
     """
-    Return a list with a DeviceProxy to the tiles in station.
+    Return proxies to the tiles the station under test is configured with.
 
-    :param true_context: whether to test against an existing Tango deployment
-    :param station_label: the label of the station we are testing against.
+    :param station_devices: the devices of the station under test.
 
-    :return: A list containing the ``tango.DeviceProxy`` of the tiles in station.
-        Or Empty list if no devices available
+    :return: proxies to the station's tiles.
     """
-    tile_pattern = rf"low-mccs/tile/{re.escape(station_label)}-tpm(?P<number>\d{{2}})"
+    return station_devices["Tiles"]
 
-    if true_context:
-        _available_station_tiles = []
-        for exported_tile_trl in tango.Database().get_device_exported(
-            f"low-mccs/tile/{station_label}*"
-        ):
-            match = re.match(tile_pattern, exported_tile_trl)
-            if match:
-                try:
-                    exported_tile = tango.DeviceProxy(exported_tile_trl)
-                    exported_tile.ping()
-                    _available_station_tiles.append(exported_tile)
-                except tango.DevFailed:
-                    pass
 
-        return _available_station_tiles
+@pytest.fixture(name="stations_devices_exported")
+def stations_devices_exported_fixture(
+    station_devices: dict[str, list[tango.DeviceProxy]],
+) -> list[tango.DeviceProxy]:
+    """
+    Return proxies to every device of the station under test.
 
-    warnings.warn("This fixture does not yet support a simulated context.")
-    return []
+    :param station_devices: the devices of the station under test.
+
+    :return: proxies to the station's tiles, subracks, station and DAQs.
+    """
+    return (
+        station_devices["Tiles"]
+        + station_devices["Subracks"]
+        + station_devices["Station"]
+        + station_devices["DAQs"]
+    )
 
 
 @pytest.fixture(name="exported_pdus")
@@ -303,180 +308,50 @@ def exported_pdus_fixture(true_context: bool) -> list[tango.DeviceProxy]:
     return []
 
 
-@pytest.fixture(name="exported_subracks")
-def exported_subracks_fixture(true_context: bool) -> list[tango.DeviceProxy]:
+@pytest.fixture(name="environment", scope="session")
+def environment_fixture(pytestconfig: pytest.Config) -> Environment:
     """
-    Return a list with a DeviceProxy to the subracks under test.
+    Return the environment this run targets.
 
-    :param true_context: whether to test against an existing Tango deployment
+    :param pytestconfig: the pytest config.
 
-    :return: A list containing the ``tango.DeviceProxy`` of the exported subracks.
-        Or Empty list if no devices exported.
+    :return: the environment this run targets.
     """
-    if true_context:
-        return [
-            tango.DeviceProxy(trl)
-            for trl in tango.Database().get_device_exported("low-mccs/subrack/*")
-        ]
-    return []
-
-
-@pytest.fixture(name="station_subracks")
-def available_station_subracks(
-    true_context: bool, station_label: str
-) -> list[tango.DeviceProxy]:
-    """
-    Return a list with a DeviceProxy to the subracks in station.
-
-    :param true_context: whether to test against an existing Tango deployment
-    :param station_label: the label of the station we are testing against.
-
-    :return: A list containing the ``tango.DeviceProxy`` of the subracks in station.
-        Or Empty list if no devices available
-    """
-    subrack_pattern = rf"low-mccs/subrack/{re.escape(station_label)}-sr(?P<number>\d+)"
-
-    if true_context:
-        _available_station_subracks = []
-        for exported_subrack_trl in tango.Database().get_device_exported(
-            "low-mccs/subrack/*"
-        ):
-            match = re.match(subrack_pattern, exported_subrack_trl)
-            if match:
-                try:
-                    exported_subrack = tango.DeviceProxy(exported_subrack_trl)
-                    exported_subrack.ping()
-                    _available_station_subracks.append(exported_subrack)
-                except tango.DevFailed:
-                    pass
-
-        return _available_station_subracks
-
-    warnings.warn("This fixture does not yet support a simulated context.")
-    return []
-
-
-@pytest.fixture(name="exported_stations")
-def exported_stations_fixture(true_context: bool) -> list[tango.DeviceProxy]:
-    """
-    Return the trls of the stations under test.
-
-    :param true_context: whether to test against an existing Tango deployment
-
-    :return: A list containing the ``tango.DeviceProxy`` of the exported stations.
-        Or Empty list if no devices exported.
-    """
-    if true_context:
-        return [
-            tango.DeviceProxy(trl)
-            for trl in tango.Database().get_device_exported("low-mccs/spsstation/*")
-        ]
-    return []
-
-
-@pytest.fixture(name="exported_daqs")
-def exported_daq_fixture(true_context: bool) -> list[tango.DeviceProxy]:
-    """
-    Return the trls of the daq under test.
-
-    :param true_context: whether to test against an existing Tango deployment
-
-    :return: A list containing the ``tango.DeviceProxy`` of the exported daqs.
-        Or Empty list if no devices exported.
-    """
-    if true_context:
-        return [
-            tango.DeviceProxy(trl)
-            for trl in tango.Database().get_device_exported("low-mccs/daqreceiver/*")
-        ]
-    return []
-
-
-@pytest.fixture(name="station_daqs")
-def available_station_daqs(
-    true_context: bool, station_label: str
-) -> list[tango.DeviceProxy]:
-    """
-    Return a list of ``tango.DeviceProxy`` to the daqs in station.
-
-    :param true_context: whether to test against an existing Tango deployment
-    :param station_label: the label of the station we are testing against.
-
-    :return: A list containing the ``tango.DeviceProxy`` of the daqs in station.
-        Or Empty list if no devices available
-    """
-    daq_pattern = rf"low-mccs/daqreceiver/{re.escape(station_label)}(?:-bandpass)?"
-
-    if true_context:
-        _available_station_daqs = []
-        for exported_daq_trl in tango.Database().get_device_exported(
-            "low-mccs/daqreceiver/*"
-        ):
-            match = re.match(daq_pattern, exported_daq_trl)
-            if match:
-                try:
-                    exported_daq = tango.DeviceProxy(exported_daq_trl)
-                    exported_daq.ping()
-                    _available_station_daqs.append(exported_daq)
-                except tango.DevFailed:
-                    pass
-
-        return _available_station_daqs
-
-    warnings.warn("This fixture does not yet support a simulated context.")
-    return []
-
-
-@pytest.fixture(name="available_tiles")
-def available_tiles_fixture(true_context: bool) -> list[str]:
-    """
-    Return the name of the tiles under test.
-
-    :param true_context: whether to test against an existing Tango deployment
-
-    :return: the name of the station under test
-    """
-    if true_context:
-        db = tango.Database()
-        tiles = db.get_device_exported("low-mccs/tile/*")
-        return [str(tile).rsplit("low-mccs/tile/", maxsplit=1)[-1] for tile in tiles]
-    return [DEFAULT_STATION_LABEL]
+    return pytestconfig.stash[ENVIRONMENT_KEY]
 
 
 @pytest.fixture(name="true_context", scope="session")
-def true_context_fixture(request: pytest.FixtureRequest) -> bool:
+def true_context_fixture(environment: Environment) -> bool:
     """
     Return whether to test against an existing Tango deployment.
 
-    If True, then Tango is already deployed, and the tests will be run
-    against that deployment.
+    If True, then Tango is already deployed (``--true-context`` or
+    ``TRUE_TANGO_CONTEXT``), and the tests will be run against that
+    deployment. If False, the test harness will stand up a test context.
 
-    If False, then Tango is not deployed, so the test harness will stand
-    up a test context and run the tests against that.
+    Use this to branch on behaviour. To require a deployment, tag the
+    scenario ``@true_context`` instead.
 
-    :param request: A pytest object giving access to the requesting test
-        context.
+    :param environment: the environment this run targets.
 
     :return: whether to test against an existing Tango deployment
     """
-    if request.config.getoption("--true-context"):
-        return True
-    if os.getenv("TRUE_TANGO_CONTEXT", None):
-        return True
-    return False
+    return environment.is_true_context
 
 
 @pytest.fixture(name="hw_context", scope="session")
-def hw_context_fixture(request: pytest.FixtureRequest) -> bool:
+def hw_context_fixture(environment: Environment) -> bool:
     """
-    Return whether to test against an real HW only.
+    Return whether the deployment is against real hardware.
 
-    :param request: A pytest object giving access to the requesting test
-        context.
+    Use this to branch on behaviour that differs between hardware and
+    simulators. To require hardware, tag the scenario ``@hardware`` instead.
 
-    :return: whether to to test against an real HW only.
+    :param environment: the environment this run targets.
+
+    :return: whether the deployment is against real hardware.
     """
-    return request.config.getoption("--hw-deployment")
+    return environment is Environment.HARDWARE
 
 
 @pytest.fixture(name="subrack_address", scope="module")
@@ -587,78 +462,68 @@ def tile_id_fixture(true_context: bool, station_label: str) -> int:
     return 1
 
 
-@given("an SPS deployment against HW")
-def check_against_hardware(hw_context: bool) -> None:
+@pytest.fixture(name="station_name")
+def station_name_fixture(station_label: str) -> str:
     """
-    Skip the test if not against HW.
+    Return the name of the station under test.
 
-    :param hw_context: whether or not the current context is against real HW.
-    """
-    if not hw_context:
-        pytest.skip("This test requires real HW.")
+    The station is assumed to be deployed and available: scenarios that
+    need one are tagged ``@true_context``, ``@hardware`` or ``@simulated``.
 
-
-@given("an SPS deployment against a real context")
-def check_against_real_context(true_context: bool) -> None:
-    """
-    Skip the test if not in real context.
-
-    :param true_context: whether or not the current context is real.
-    """
-    if not true_context:
-        pytest.skip("This test requires real context.")
-
-
-@given(
-    parsers.cfparse("this test is running against a {deployment} station."),
-    target_fixture="station_name",
-)
-def station_under_test_step(
-    deployment: str,
-    station_label: str,
-    true_context: bool,
-    hw_context: bool,
-) -> str:
-    """
-    Return the station under test, if it is the kind this scenario needs.
-
-    Scenarios declare whether they need a ``hardware`` or ``simulated``
-    station, rather than naming a particular station, so they run against
-    whichever station ``STATION_LABEL`` selects.
-
-    :param deployment: the kind of station the scenario needs:
-        ``hardware`` or ``simulated``.
     :param station_label: the label of the station under test.
-    :param true_context: whether to test against an existing Tango deployment
-    :param hw_context: whether the deployment is against real hardware.
 
     :return: the name of the station under test.
     """
-    if deployment not in ("hardware", "simulated"):
-        pytest.fail(f"Unknown deployment {deployment!r}: use hardware or simulated.")
-    if not true_context:
-        pytest.skip("This needs to be run in a true-context")
-    if (deployment == "hardware") != hw_context:
-        pytest.skip(f"This scenario needs a {deployment} station.")
-    # Only the station under test matters, so ping it directly rather than
-    # every exported station in the (possibly shared) Tango DB.
-    station_trl = get_sps_station_name(station_label)
-    try:
-        tango.DeviceProxy(station_trl).ping()
-    except tango.DevFailed:
-        pytest.fail(
-            f"Station under test {station_trl} is not reachable. "
-            "Check STATION_LABEL and TANGO_HOST."
-        )
     return station_label
 
 
-# pylint: disable=too-many-arguments
+_CHART_VALUES = (
+    pathlib.Path(__file__).parents[2] / "charts" / "ska-low-mccs-spshw" / "values.yaml"
+)
+_ALARM_PROPERTIES = ("min_alarm", "min_warning", "max_warning", "max_alarm")
+
+
+def _apply_chart_alarm_thresholds(device: tango.DeviceProxy, device_class: str) -> None:
+    """
+    Give a device the alarm thresholds the chart deploys for its class.
+
+    The chart sets them as ``<attribute>-><property>`` class properties
+    under ``ska-tango-devices.classProperties``, which a deployment loads
+    into the Tango database. Devices in a test context have no database,
+    so set them on the attribute configuration instead.
+
+    :param device: proxy to the device to configure.
+    :param device_class: the Tango class name the chart keys them by.
+    """
+    values = yaml.safe_load(_CHART_VALUES.read_text())
+    class_properties = values["ska-tango-devices"]["classProperties"][device_class]
+
+    # Group the "attr->prop: value" entries by attribute.
+    thresholds: dict[str, dict[str, str]] = {}
+    for key, value in class_properties.items():
+        attribute, _, prop = key.partition("->")
+        if prop in _ALARM_PROPERTIES and value != "Not specified":
+            thresholds.setdefault(attribute, {})[prop] = str(value)
+
+    # The chart may name attributes the device no longer has; the
+    # database ignores those, so skip them too.
+    device_attributes = {name.lower() for name in device.get_attribute_list()}
+    for attribute, props in thresholds.items():
+        if attribute.lower() not in device_attributes:
+            continue
+        config = device.get_attribute_config(attribute)
+        for prop, value in props.items():
+            setattr(config.alarms, prop, value)
+        device.set_attribute_config(config)
+
+
+# pylint: disable=too-many-arguments, too-many-locals
 @pytest.fixture(name="functional_test_context", scope="module")
 def functional_test_context_fixture(
     true_context: bool,
     station_label: str,
     subrack_id: int,
+    tile_id: int,
     subrack_address: tuple[str, int] | None,
     daq_id: int,
     db_temperature_thresholds: dict[str, Any],
@@ -672,6 +537,7 @@ def functional_test_context_fixture(
         deployment
     :param station_label: name of the station under test.
     :param subrack_id: ID of the subrack Tango device.
+    :param tile_id: ID of the tile Tango device.
     :param subrack_address: the address of a subrack server if one is
         already running; otherwise None.
     :param daq_id: the ID of the daq receiver
@@ -695,15 +561,43 @@ def functional_test_context_fixture(
                 "currents": db_current_thresholds,
             }
 
+            # Two tiles, so that per-tile behaviour (fanout writes, one
+            # tile going off) is observable.
+            tile_ids = [tile_id, tile_id + 1]
+
             harness = SpsTangoTestHarness(station_label)
             if subrack_address is None:
-                harness.add_subrack_simulator(subrack_id)
-            harness.add_subrack_device(subrack_id, subrack_address)
-            harness.add_tile_device(1)
-            harness.set_sps_station_device(
-                subrack_ids=range(1, 2), tile_ids=range(1, 2)
+                # The simulated subrack has a TPM in bay 1 only by default:
+                # fit (and power) one in each bay the tiles occupy.
+                bays = [bay < len(tile_ids) for bay in range(SubrackData.TPM_BAY_COUNT)]
+                harness.add_subrack_simulator(
+                    subrack_id, SubrackSimulator(tpm_present=bays, tpm_on_off=bays)
+                )
+            harness.add_subrack_device(
+                subrack_id=subrack_id,
+                address=subrack_address,
+                update_rate=0.01,
+                command_update_rate=0.5,
             )
+            # Match the deployed device default (UseAttributesForHealth=True),
+            # which the harness otherwise turns off.
+            for logical_tile_id, each_tile_id in enumerate(tile_ids):
+                harness.add_tile_device(
+                    each_tile_id,
+                    subrack_id,
+                    subrack_bay=logical_tile_id + 1,
+                    use_attributes_for_health=True,
+                    # As deployed: the tile's 0-based position in the station.
+                    logical_tile_id=logical_tile_id,
+                )
+            # Configure the station with exactly the devices started above.
+            harness.set_sps_station_device(subrack_ids=[subrack_id], tile_ids=tile_ids)
             with harness as context:
+                # A deployment loads the subrack's alarm thresholds from the
+                # chart into the Tango database; in-process there is none.
+                _apply_chart_alarm_thresholds(
+                    context.get_subrack_device(subrack_id), "MccsSubrack"
+                )
                 yield context
     else:
         harness = SpsTangoTestHarness(station_label)

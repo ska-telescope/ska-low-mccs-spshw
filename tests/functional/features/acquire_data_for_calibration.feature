@@ -11,9 +11,9 @@ Feature: Acquiring correlator data for calibration.
   As an MCCS developer I want to ensure the SpsStation is capable of acquiring
   the requested number of correlator files for calibration.
 
+  @hardware
   Scenario Outline: Acquiring data for calibration produces the requested correlator files
-    Given this test is running against a hardware station.
-    And the DAQ is available
+    Given the DAQ is available
     And the SpsStation is synchronised
     When I acquire calibration data for channels <first_channel> to <last_channel>
     Then the requested number of correlator files are produced
@@ -23,9 +23,9 @@ Feature: Acquiring correlator data for calibration.
       | first_channel | last_channel |
       | 64            | 70           |
 
+  @hardware
   Scenario Outline: A scan can be run while calibration data is being acquired
-    Given this test is running against a hardware station.
-    And the DAQ is available
+    Given the DAQ is available
     And the SpsStation is synchronised
     When I acquire calibration data for channels <first_channel> to <last_channel>
     And I start and stop the beamformer while the acquisition is still running

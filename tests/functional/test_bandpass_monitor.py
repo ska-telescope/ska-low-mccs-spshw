@@ -29,12 +29,10 @@ from tests.functional.conftest import (
 )
 from tests.harness import (
     REAL_DAQ_STATION_LABEL,
+    SpsTangoTestHarnessContext,
     get_bandpass_daq_name,
     get_lmc_daq_name,
-    get_sps_station_name,
     get_station_label,
-    get_subrack_name,
-    get_tile_name,
 )
 from tests.test_tools import (
     AttributeWaiter,
@@ -61,32 +59,6 @@ def station_label_fixture() -> str:
     return get_station_label(default=REAL_DAQ_STATION_LABEL)
 
 
-@given(
-    "we have a target station",
-    target_fixture="station_name",
-)
-def station_name_fixture(
-    station_label: str,
-    true_context: bool,
-) -> str:
-    """
-    Return an available station to test against.
-
-    :param station_label: the label of the station under test.
-    :param true_context: whether to test against an existing Tango deployment
-
-    :return: the station to test against.
-    """
-    if not true_context:
-        pytest.skip("This needs to be run in a true-context")
-    try:
-        station = tango.DeviceProxy(get_sps_station_name(station_label))
-        station.ping()
-    except tango.DevFailed as e:
-        pytest.fail(f"Target station is not reachable {e}")
-    return station_label
-
-
 @pytest.fixture(name="daq_config")
 def daq_config_fixture(station_tiles: list[tango.DeviceProxy]) -> dict[str, Any]:
     """
@@ -104,15 +76,19 @@ def daq_config_fixture(station_tiles: list[tango.DeviceProxy]) -> dict[str, Any]
 
 
 @given("the DAQ is available", target_fixture="daq_device")
-def daq_device_fixture(station_name: str) -> Generator:
+def daq_device_fixture(
+    functional_test_context: SpsTangoTestHarnessContext, station_name: str
+) -> Generator:
     """
     Return a ``tango.DeviceProxy`` to the DAQ device under test.
 
+    :param functional_test_context: the test context of the devices
+        under test.
     :param station_name: the name of the station under test.
 
     :yields: a ``tango.DeviceProxy`` to the DAQ device under test.
     """
-    daq_device = tango.DeviceProxy(get_lmc_daq_name(station_name))
+    daq_device = functional_test_context.get_device(get_lmc_daq_name(station_name))
     if daq_device.adminMode != AdminMode.ONLINE:
         daq_device.adminMode = AdminMode.ONLINE
     poll_until_state_change(daq_device, tango.DevState.ON)
@@ -121,15 +97,19 @@ def daq_device_fixture(station_name: str) -> Generator:
 
 
 @given("a bandpass DAQ device", target_fixture="bandpass_daq_device")
-def bandpass_daq_device_fixture(station_name: str) -> Generator:
+def bandpass_daq_device_fixture(
+    functional_test_context: SpsTangoTestHarnessContext, station_name: str
+) -> Generator:
     """
     Return a ``tango.DeviceProxy`` to the DAQ device under test.
 
+    :param functional_test_context: the test context of the devices
+        under test.
     :param station_name: the name of the station under test.
 
     :yields: a ``tango.DeviceProxy`` to the DAQ device under test.
     """
-    yield tango.DeviceProxy(get_bandpass_daq_name(station_name))
+    yield functional_test_context.get_device(get_bandpass_daq_name(station_name))
 
 
 @when("the bandpass DAQ is set ONLINE", target_fixture="bandpass_daq_device")
@@ -151,29 +131,35 @@ def set_daq_device_online_fixture(
 
 
 @given("the Tile is available", target_fixture="tile_device")
-def tile_device_fixture(station_name: str, tile_id: int) -> Generator:
+def tile_device_fixture(
+    functional_test_context: SpsTangoTestHarnessContext, tile_id: int
+) -> Generator:
     """
     Return a ``tango.DeviceProxy`` to the Tile device under test.
 
-    :param station_name: the name of the station under test.
+    :param functional_test_context: the test context of the devices
+        under test.
     :param tile_id: the id of the tile used in this test.
 
     :yields: a ``tango.DeviceProxy`` to the Tile device under test.
     """
-    yield tango.DeviceProxy(get_tile_name(tile_id, station_name))
+    yield functional_test_context.get_tile_device(tile_id)
 
 
 @given("the Subrack is available", target_fixture="subrack_device")
-def subrack_device_fixture(station_name: str, subrack_id: int) -> Generator:
+def subrack_device_fixture(
+    functional_test_context: SpsTangoTestHarnessContext, subrack_id: int
+) -> Generator:
     """
     Return a ``tango.DeviceProxy`` to the subrack device under test.
 
-    :param station_name: the name of the station under test.
+    :param functional_test_context: the test context of the devices
+        under test.
     :param subrack_id: the id of the subrack used in this test.
 
     :yields: a ``tango.DeviceProxy`` to the subrack device under test.
     """
-    yield tango.DeviceProxy(get_subrack_name(subrack_id, station_name))
+    yield functional_test_context.get_subrack_device(subrack_id)
 
 
 @given("the Tile is routed to the DAQ")

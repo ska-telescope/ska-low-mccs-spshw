@@ -177,6 +177,7 @@ class SpsTangoTestHarnessContext:
         self: SpsTangoTestHarnessContext,
         tango_context: TangoTestHarnessContext,
         station_label: str,
+        device_properties: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         """
         Initialise a new instance.
@@ -184,9 +185,98 @@ class SpsTangoTestHarnessContext:
         :param tango_context: handle for the underlying test harness
             context.
         :param station_label: name of the station under test.
+        :param device_properties: the properties the harness started
+            each device with, keyed by lower-case device name; empty or
+            None if it started no devices, in which case properties are
+            read from the Tango database of the deployment.
         """
         self._station_label = station_label
         self._tango_context = tango_context
+        self._device_properties = device_properties or {}
+        self._station_devices: dict[str, list[tango.DeviceProxy]] | None = None
+
+    def get_station_devices(
+        self: SpsTangoTestHarnessContext,
+    ) -> dict[str, list[tango.DeviceProxy]]:
+        """
+        Get the devices of the station under test, by group.
+
+        These are the devices the station is configured with: from the
+        harness in a test context, or from the station's properties in
+        a deployment. Proxies are created once and then reused.
+
+        :returns: lists of device proxies, keyed by "Station", "Tiles",
+            "Subracks" and "DAQs".
+        """
+        if self._station_devices is not None:
+            return self._station_devices
+
+        station_proxy = self.get_sps_station_device()
+        station_name = get_sps_station_name(self._station_label)
+
+        def _trls(property_name: str) -> list[str]:
+            values = self.get_device_property(station_name, property_name)
+            # Unset TRL properties read back as [], [""] or [" "]: skip those.
+            return [trl for trl in values if trl.strip()]
+
+        # A station has at most one DAQ of each kind.
+        daq_trls = (
+            _trls("LMCDaqTRL")[:1]
+            + _trls("BandpassDaqTRL")[:1]
+            + _trls("CalibrationDaqTRL")[:1]
+        )
+        self._station_devices = {
+            "Station": [station_proxy],
+            "Tiles": [self.get_device(trl) for trl in _trls("TileFQDNs")],
+            "Subracks": [self.get_device(trl) for trl in _trls("SubrackFQDNs")],
+            "DAQs": [self.get_device(trl) for trl in daq_trls],
+        }
+        return self._station_devices
+
+    def get_device_property(
+        self: SpsTangoTestHarnessContext, device_name: str, property_name: str
+    ) -> list[str]:
+        """
+        Get a device property, as the Tango database would return it.
+
+        A test context has no Tango database, so a client cannot read
+        device properties from it. For a device the harness started,
+        this returns the value the harness configured it with instead.
+        Otherwise it reads the property from the database.
+
+        :param device_name: the TRL of the device.
+        :param property_name: the name of the property.
+
+        :returns: the property's values as strings; empty if it is unset.
+        """
+        properties = self._device_properties.get(device_name.lower())
+        if properties is None:
+            return list(
+                self.get_device(device_name)
+                .get_property(property_name)
+                .get(property_name, [])
+            )
+        if property_name not in properties:
+            return []
+        value = properties[property_name]
+        # The database stores every property as a list of strings.
+        values = value if isinstance(value, (list, tuple, range)) else [value]
+        return [str(item) for item in values]
+
+    def get_device(
+        self: SpsTangoTestHarnessContext, device_name: str
+    ) -> tango.DeviceProxy:
+        """
+        Get a proxy to any Tango device by name.
+
+        In a true context (no devices added to the harness) this is a
+        proxy resolved through the Tango database.
+
+        :param device_name: the TRL of the device.
+
+        :returns: a proxy to the Tango device.
+        """
+        return self._tango_context.get_device(device_name)
 
     def get_sps_station_device(self: SpsTangoTestHarnessContext) -> tango.DeviceProxy:
         """
@@ -306,6 +396,25 @@ class SpsTangoTestHarness:
         """
         self._station_label = station_label or DEFAULT_STATION_LABEL
         self._tango_test_harness = TangoTestHarness()
+        # Properties of every device added, keyed by lower-case name, so
+        # the context can serve them without a Tango database.
+        self._device_properties: dict[str, dict[str, Any]] = {}
+
+    def _add_device(
+        self: SpsTangoTestHarness,
+        device_name: str,
+        device_class: type[Device] | str,
+        **properties: Any,
+    ) -> None:
+        """
+        Add a device to the underlying harness, remembering its properties.
+
+        :param device_name: the TRL of the device.
+        :param device_class: the device class, or its name.
+        :param properties: the device's properties.
+        """
+        self._device_properties[device_name.lower()] = properties
+        self._tango_test_harness.add_device(device_name, device_class, **properties)
 
     def set_sps_station_device(  # pylint: disable=too-many-arguments
         self: SpsTangoTestHarness,
@@ -341,7 +450,15 @@ class SpsTangoTestHarness:
             This may be used to override the usual device class,
             for example with a patched subclass.
         """
-        self._tango_test_harness.add_device(
+        tile_trls = [
+            get_tile_name(tile_id, station_label=self._station_label)
+            for tile_id in tile_ids
+        ]
+        subrack_trls = [
+            get_subrack_name(subrack_id, station_label=self._station_label)
+            for subrack_id in subrack_ids
+        ]
+        self._add_device(
             get_sps_station_name(self._station_label),
             device_class,
             StationId=1,
@@ -349,14 +466,8 @@ class SpsTangoTestHarness:
             BandpassDaqTRL=bandpass_daq_trl,
             CalibrationDaqTRL=calibration_daq_trl,
             WRENTRL=wren_trl,
-            TileFQDNs=[
-                get_tile_name(tile_id, station_label=self._station_label)
-                for tile_id in tile_ids
-            ],
-            SubrackFQDNs=[
-                get_subrack_name(subrack_id, station_label=self._station_label)
-                for subrack_id in subrack_ids
-            ],
+            TileFQDNs=tile_trls,
+            SubrackFQDNs=subrack_trls,
             SdnFirstInterface=sdn_first_interface,
             SdnGateway=sdn_gateway,
             CspIngestIp=csp_ingest_ip,
@@ -444,7 +555,7 @@ class SpsTangoTestHarness:
                 {"ParentTRL": get_sps_station_name(self._station_label)}
             )
 
-        self._tango_test_harness.add_device(
+        self._add_device(
             get_subrack_name(subrack_id, station_label=self._station_label),
             device_class,
             SubrackIp=host,
@@ -531,7 +642,7 @@ class SpsTangoTestHarness:
         if pdu_ports is not None:
             optional_properties["PduPorts"] = pdu_ports
 
-        self._tango_test_harness.add_device(
+        self._add_device(
             device_name
             or get_prototype_subrack_name(
                 subrack_id, station_label=self._station_label
@@ -550,7 +661,7 @@ class SpsTangoTestHarness:
 
     def add_power_marshaller_device(self: SpsTangoTestHarness) -> None:
         """Add power marshaller device."""
-        self._tango_test_harness.add_device(
+        self._add_device(
             "low-mccs/powermarshaller/powermarshaller",
             "ska_low_mccs_spshw.PowerMarshaller",
             LoggingLevelDefault=5,
@@ -594,7 +705,7 @@ class SpsTangoTestHarness:
         if update_rate is not None:
             optional_properties["UpdateRate"] = update_rate
 
-        self._tango_test_harness.add_device(
+        self._add_device(
             get_pdu_name(),
             device_class,
             Model=model,
@@ -641,6 +752,7 @@ class SpsTangoTestHarness:
         device_class: type[Device] | str = "ska_low_mccs_spshw.MccsTile",
         use_attributes_for_health: bool = False,
         define_parent_trl: bool = True,
+        logical_tile_id: int | None = None,
     ) -> None:
         """
         Add a tile Tango device to the test harness.
@@ -655,16 +767,20 @@ class SpsTangoTestHarness:
         :param use_attributes_for_health: True to use new healthModel.
         :param define_parent_trl: True if we want to define the parentTRL.
             you may want to disable for unittests.
+        :param logical_tile_id: the tile's position in its station's
+            ``TileFQDNs``, which the station expects as its
+            ``logicalTileId`` (deployments number them from 0). Defaults
+            to ``tile_id``.
         """
         optional_properties = {}
         if define_parent_trl:
             optional_properties.update(
                 {"ParentTRL": get_sps_station_name(self._station_label)}
             )
-        self._tango_test_harness.add_device(
+        self._add_device(
             get_tile_name(tile_id, station_label=self._station_label),
             device_class,
-            TileId=tile_id,
+            TileId=tile_id if logical_tile_id is None else logical_tile_id,
             SimulationConfig=int(SimulationMode.TRUE),
             TestConfig=int(TestMode.TEST),
             SubrackFQDN=get_subrack_name(subrack_id, station_label=self._station_label),
@@ -674,6 +790,7 @@ class SpsTangoTestHarness:
             TpmIp="10.0.10.201",
             TpmCpldPort=10000,
             TpmVersion="tpm_v1_6",
+            PollRate=0.01,
             HardwareVersion="v1.6.7a",
             BiosVersion="0.5.0",
             PreAduFitted=[True, True],
@@ -759,7 +876,9 @@ class SpsTangoTestHarness:
         :return: the entered context.
         """
         return SpsTangoTestHarnessContext(
-            self._tango_test_harness.__enter__(), self._station_label
+            self._tango_test_harness.__enter__(),
+            self._station_label,
+            self._device_properties,
         )
 
     def __exit__(

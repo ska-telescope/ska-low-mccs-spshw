@@ -1,9 +1,6 @@
-@XTP-34301
+@XTP-34301 @true_context
 Feature: Test bandpass monitor
     Test that antenna bandpasses can be received and plots of them can be produced
-
-    Background:
-        Given we have a target station
 
     @XTP-34299
     Scenario: Stop bandpass monitor

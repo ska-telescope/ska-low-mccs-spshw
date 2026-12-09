@@ -1,6 +1,8 @@
 Feature: Test health
     Test that health is being computed and aggregated correctly
 
+    # Checks DAQ health: a test context runs no DAQs.
+    @true_context
     Scenario: Healthy when everything is on and operational
         Given the Station is online
         And the Station has been commanded to turn to Standby

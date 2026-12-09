@@ -138,6 +138,9 @@ markers = ["XTP-25768",
 "XTP-17875",
 "XTP-17876",
 "XTP-34316",
+"true_context: needs a deployed station (simulated or hardware)",
+"hardware: needs a hardware station",
+"simulated: needs a deployed simulated station",
 ]
 
 [tool.coverage.paths]

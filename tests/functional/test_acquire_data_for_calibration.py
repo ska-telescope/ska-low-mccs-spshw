@@ -28,7 +28,11 @@ from ska_tango_testing.mock.placeholders import Anything
 from ska_tango_testing.mock.tango import MockTangoEventCallbackGroup
 
 from tests.functional.conftest import poll_until_state_change
-from tests.harness import get_lmc_daq_name, get_sps_station_name
+from tests.harness import (
+    SpsTangoTestHarnessContext,
+    get_lmc_daq_name,
+    get_sps_station_name,
+)
 from tests.test_tools import (
     AttributeWaiter,
     get_lrc_executing,
@@ -76,20 +80,10 @@ _POLL_INTERVAL = 0.5
 _Found = TypeVar("_Found")
 
 
-@pytest.fixture(name="station")
-def station_fixture(station_name: str) -> tango.DeviceProxy:
-    """
-    Return a ``tango.DeviceProxy`` to the SpsStation under test.
-
-    :param station_name: the name of the station under test.
-
-    :return: a ``tango.DeviceProxy`` to the SpsStation under test.
-    """
-    return tango.DeviceProxy(get_sps_station_name(station_name))
-
-
 @given("the DAQ is available", target_fixture="daq_device")
-def daq_device_fixture(station_name: str) -> tango.DeviceProxy:
+def daq_device_fixture(
+    functional_test_context: SpsTangoTestHarnessContext, station_name: str
+) -> tango.DeviceProxy:
     """
     Return a ``tango.DeviceProxy`` to the DAQ device that will receive the data.
 
@@ -98,22 +92,24 @@ def daq_device_fixture(station_name: str) -> tango.DeviceProxy:
     ``SpsStationComponentManager._get_calibration_daq()``. Determine the same
     way here, so we subscribe to whichever DAQ will actually emit the events.
 
+    :param functional_test_context: the test context of the devices
+        under test.
     :param station_name: the name of the station under test.
 
     :return: a ``tango.DeviceProxy`` to the DAQ device under test.
     """
-    station = tango.DeviceProxy(get_sps_station_name(station_name))
-    calibration_daq_trl = station.get_property("CalibrationDaqTRL").get(
-        "CalibrationDaqTRL", []
+    calibration_daq_trl = functional_test_context.get_device_property(
+        get_sps_station_name(station_name), "CalibrationDaqTRL"
     )
-    has_calibration_daq = bool(calibration_daq_trl and calibration_daq_trl[0])
+    # An unset TRL reads back as [], [""] or [" "].
+    has_calibration_daq = bool(calibration_daq_trl and calibration_daq_trl[0].strip())
     daq_name = (
         calibration_daq_trl[0]
         if has_calibration_daq
         else get_lmc_daq_name(station_name)
     )
 
-    daq_device = tango.DeviceProxy(daq_name)
+    daq_device = functional_test_context.get_device(daq_name)
     if daq_device.state() != tango.DevState.ON:
         retry_communication(daq_device)
         poll_until_state_change(daq_device, tango.DevState.ON, 5)

@@ -25,7 +25,7 @@ from ska_tango_testing.mock.tango import MockTangoEventCallbackGroup
 
 from tests.harness import (
     REAL_DAQ_STATION_LABEL,
-    get_sps_station_name,
+    SpsTangoTestHarnessContext,
     get_station_label,
 )
 from tests.test_tools import tango_event_subscription
@@ -77,7 +77,7 @@ def test_failed_when_subrack_power_monitoring_point_is_out_of_bounds() -> None:
     "Health changes when healthThresholds changes",
 )
 def test_health_changes_when_healththresholds_changes(
-    station_devices: dict[str, tango.DeviceProxy],
+    functional_test_context: SpsTangoTestHarnessContext,
 ) -> None:
     """
     Reset the Station health thresholds to defaults.
@@ -85,8 +85,10 @@ def test_health_changes_when_healththresholds_changes(
     Any code in this scenario method is run at the *end* of the
     scenario. The step fixtures change the subrack thresholds back.
 
-    :param station_devices: dictionary of proxies with device name as a key.
+    :param functional_test_context: the test context of the
+        devices under test.
     """
+    station_devices = functional_test_context.get_station_devices()
     new_health_params = {
         "subracks": [1, 1, 1],
     }
@@ -208,84 +210,39 @@ def station_label_fixture() -> str:
     return get_station_label(default=REAL_DAQ_STATION_LABEL)
 
 
-@pytest.fixture(name="station_name")
-def station_name_fixture(true_context: bool, station_label: str) -> str:
+@pytest.fixture(name="subrack_simulator_address")
+def subrack_simulator_address_fixture(
+    true_context: bool,
+    functional_test_context: SpsTangoTestHarnessContext,
+    subrack_address: tuple[str, int] | None,
+    station_label: str,
+    subrack_id: int,
+) -> tuple[str, int]:
     """
-    Return the name of the station under test.
+    Return the address of the web server of the subrack simulator.
+
+    In a test context this is the simulator the harness started (or the
+    one at ``SUBRACK_ADDRESS``). In a deployment it is the simulator's k8s
+    Service, which a hardware station does not have.
 
     :param true_context: whether to test against an existing Tango deployment
+    :param functional_test_context: the test context of the devices under test.
+    :param subrack_address: the address of a subrack server given by
+        ``SUBRACK_ADDRESS``, or None.
     :param station_label: the label of the station under test.
+    :param subrack_id: the ID number of the subrack in the station.
 
-    :return: the name of the station under test
+    :returns: the simulator's host name and port.
     """
     if not true_context:
-        pytest.skip("This needs to be run in a true-context")
-    return station_label
-
-
-@pytest.fixture(name="simulator_host")
-def simulator_host_fixture(station_label: str, subrack_id: int) -> str:
-    """
-    Get the subrack simulator host name.
-
-    :param station_label: the label of the station under test.
-    :param subrack_id: the ID number of the subrack in the station.
-
-    :returns: The subrack simulator host name.
-
-    """
-    return f"subrack-simulator-{station_label}-sr{subrack_id}"
-
-
-@pytest.fixture(name="simulator_port")
-def simulator_port_fixture(station_label: str, subrack_id: int) -> int:
-    """
-    Get the simulator port from environment variables.
-
-    :param station_label: the label of the station under test.
-    :param subrack_id: the ID number of the subrack in the station.
-
-    :returns: The simulator port number.
-
-    """
+        return subrack_address or functional_test_context.get_subrack_address(
+            subrack_id
+        )
     label = station_label.upper().replace("-", "_")
-    name = f"SUBRACK_SIMULATOR_{label}_SR{subrack_id}_SERVICE_PORT"
-    port = os.getenv(name)
+    port = os.getenv(f"SUBRACK_SIMULATOR_{label}_SR{subrack_id}_SERVICE_PORT")
     if port is None:
         pytest.skip("No simulator port set so probably no simulator available.")
-    return int(port)
-
-
-@pytest.fixture(name="station_devices")
-def device_proxies_fixture(station_name: str) -> dict[str, list[tango.DeviceProxy]]:
-    """
-    Get the dictionary of device proxies.
-
-    The device name is used as a key.
-
-    :param station_name: the station name to use for the test.
-    :return: dictionary of device proxies.
-    """
-    station_proxy = tango.DeviceProxy(get_sps_station_name(station_name))
-    tiles_fqdns = list(station_proxy.get_property("TileFQDNs")["TileFQDNs"])
-    subracks_fqdns = list(station_proxy.get_property("SubrackFQDNs")["SubrackFQDNs"])
-    daqs_fqdns = [
-        station_proxy.get_property("LMCDaqTRL")["LMCDaqTRL"][0],
-        station_proxy.get_property("BandpassDaqTRL")["BandpassDaqTRL"][0],
-    ]
-    calibration_daq_trl = station_proxy.get_property("CalibrationDaqTRL").get(
-        "CalibrationDaqTRL", []
-    )
-    if calibration_daq_trl and calibration_daq_trl[0]:
-        daqs_fqdns.append(calibration_daq_trl[0])
-    return {
-        "Tiles": [tango.DeviceProxy(tile_fqdn) for tile_fqdn in tiles_fqdns],
-        "Subracks": [
-            tango.DeviceProxy(subrack_fqdn) for subrack_fqdn in subracks_fqdns
-        ],
-        "Station": [station_proxy],
-        "DAQs": [tango.DeviceProxy(daq_fqdn) for daq_fqdn in daqs_fqdns],
-    }
+    return f"subrack-simulator-{station_label}-sr{subrack_id}", int(port)
 
 
 @pytest.fixture(name="get_device_online")
@@ -335,15 +292,17 @@ def get_device_online(
 @given("the Station ppsDelays are corrected")
 @then("the Station ppsDelays are corrected")
 def station_delays_corrected(
-    station_devices: dict[str, list[tango.DeviceProxy]],
+    functional_test_context: SpsTangoTestHarnessContext,
     hw_context: bool,
 ) -> None:
     """
     Correct the pps delays.
 
-    :param station_devices: A fixture with the station devices.
+    :param functional_test_context: the test context of the
+        devices under test.
     :param hw_context: whether the deployment is against real hardware.
     """
+    station_devices = functional_test_context.get_station_devices()
 
     def _wait_for_valid_pps_reading(timeout: float = 10.0) -> None:
         """
@@ -390,15 +349,17 @@ def station_delays_corrected(
 
 @given("the Station is online")
 def station_online(
-    station_devices: dict[str, list[tango.DeviceProxy]],
+    functional_test_context: SpsTangoTestHarnessContext,
     get_device_online: Callable,
 ) -> None:
     """
     Put a station ONLINE.
 
-    :param station_devices: A fixture with the station devices.
+    :param functional_test_context: the test context of the
+        devices under test.
     :param get_device_online: a fixture to call to bring a device ONLINE
     """
+    station_devices = functional_test_context.get_station_devices()
     for subrack in station_devices["Subracks"]:
         get_device_online(subrack)
     for tile in station_devices["Tiles"]:
@@ -412,45 +373,53 @@ def station_online(
 @given("the Station has been commanded to turn On")
 @when("the Station has been commanded to turn On")
 def station_on(
-    station_devices: dict[str, tango.DeviceProxy], command_info: dict[str, Any]
+    functional_test_context: SpsTangoTestHarnessContext,
+    command_info: dict[str, Any],
 ) -> None:
     """
     Command the station to turn on.
 
-    :param station_devices: dictionary of device proxies.
+    :param functional_test_context: the test context of the
+        devices under test.
     :param command_info: dictionary to store command ID.
     """
+    station_devices = functional_test_context.get_station_devices()
     _, [command_id] = station_devices["Station"][0].On()
     command_info[station_devices["Station"][0].dev_name() + "On"] = command_id
 
 
 @when("the Tiles are commanded to turn On")
 def tiles_on(
-    station_devices: dict[str, tango.DeviceProxy], command_info: dict[str, Any]
+    functional_test_context: SpsTangoTestHarnessContext,
+    command_info: dict[str, Any],
 ) -> None:
     """
     Command the station to turn on.
 
-    :param station_devices: dictionary of device proxies.
+    :param functional_test_context: the test context of the
+        devices under test.
     :param command_info: dictionary to store command ID.
     """
+    station_devices = functional_test_context.get_station_devices()
     for tile in station_devices["Tiles"]:
         tile.On()
 
 
 @given("the Station has been commanded to turn to Standby")
-def station_standby(station_devices: dict[str, tango.DeviceProxy]) -> None:
+def station_standby(functional_test_context: SpsTangoTestHarnessContext) -> None:
     """
     Command the station to turn to standby.
 
-    :param station_devices: dictionary of device proxies.
+    :param functional_test_context: the test context of the
+        devices under test.
     """
+    station_devices = functional_test_context.get_station_devices()
     station_devices["Station"][0].Standby()
 
 
 @then(parsers.cfparse("the Station {command} command finishes"))
 def device_command_finishes(
-    station_devices: dict[str, tango.DeviceProxy],
+    functional_test_context: SpsTangoTestHarnessContext,
     command: str,
     command_info: dict[str, Any],
     wait_for_command_completion: Callable,
@@ -460,10 +429,12 @@ def device_command_finishes(
 
     :param wait_for_command_completion: a fixture that waits on
         the completion of a command.
-    :param station_devices: dictionary of device proxies.
+    :param functional_test_context: the test context of the
+        devices under test.
     :param command: command to wait for
     :param command_info: dictionary to store command ID.
     """
+    station_devices = functional_test_context.get_station_devices()
     device = "Station"
     station_device = station_devices[device][0]
     wait_for_command_completion(station_device, command, command_info)
@@ -497,7 +468,7 @@ def wait_for_command_completion_fixture() -> Callable:
 @given(parsers.cfparse("the {device_group} reports that its {attribute} is {value}"))
 @then(parsers.cfparse("the {device_group} reports that its {attribute} is {value}"))
 def device_verify_attribute(
-    station_devices: dict[str, tango.DeviceProxy],
+    functional_test_context: SpsTangoTestHarnessContext,
     device_group: str,
     station_name: str,
     attribute: str,
@@ -506,12 +477,14 @@ def device_verify_attribute(
     """
     Verify that a device is in the desired state.
 
-    :param station_devices: dictionary of device proxies.
+    :param functional_test_context: the test context of the
+        devices under test.
     :param device_group: the device group to test.
     :param station_name: the name of the station under test.
     :param attribute: the attribute to verify the value of.
     :param value: the value to verify.
     """
+    station_devices = functional_test_context.get_station_devices()
     device_proxys = station_devices[device_group]
     for device_proxy in device_proxys:
         enum_value = None
@@ -528,7 +501,7 @@ def device_verify_attribute(
                 "FAILED": HealthState.FAILED,
                 "UNKNOWN": HealthState.UNKNOWN,
             }[value]
-        timeout = 100
+        timeout = 10
         device_value = None
         for _ in range(timeout):
             if attribute == "state":
@@ -560,18 +533,20 @@ def device_verify_attribute(
 
 @pytest.fixture(name="tile_health_params_adjusted")
 def tile_health_params_adjusted_fixture(
-    station_devices: dict[str, tango.DeviceProxy],
+    functional_test_context: SpsTangoTestHarnessContext,
     change_alarms: Callable[..., None],
 ) -> Generator:
     """
     Adjust tile board temperature thresholds and reset on teardown.
 
-    :param station_devices: dictionary of device proxies.
+    :param functional_test_context: the test context of the
+        devices under test.
     :param change_alarms: changes alarm thresholds, and changes them back
         after the test.
 
     :yields: control back to the test.
     """
+    station_devices = functional_test_context.get_station_devices()
     new_board_params = {
         "temperatures": {"board": {"min": 100, "max": 170}},
     }
@@ -608,19 +583,19 @@ def set_tile_health_params(
 
 @pytest.fixture(name="tile_subrack_power_thresholds_exceeded")
 def tile_subrack_power_thresholds_exceeded_fixture(
-    station_devices: dict[str, tango.DeviceProxy],
-    simulator_host: str,
-    simulator_port: int,
+    functional_test_context: SpsTangoTestHarnessContext,
+    subrack_simulator_address: tuple[str, int],
 ) -> Generator:
     """
     Simulate tile subrack power thresholds being exceeded and reset on teardown.
 
-    :param station_devices: dictionary of device proxies.
-    :param simulator_host: the subrack simulator host name.
-    :param simulator_port: the subrack simulator port number.
+    :param functional_test_context: the test context of the
+        devices under test.
+    :param subrack_simulator_address: the subrack simulator's host and port.
 
     :yields: control back to the test.
     """
+    station_devices = functional_test_context.get_station_devices()
 
     def _wait_for_subrack_tpmvoltages_to_change(
         subrack: tango.DeviceProxy, value: list[float]
@@ -634,8 +609,7 @@ def tile_subrack_power_thresholds_exceeded_fixture(
 
     subrack_device = station_devices["Subracks"][0]
     # The simulator service parameters
-    host = simulator_host
-    port = simulator_port
+    host, port = subrack_simulator_address
 
     # Get current Subrack simulator values
     original_voltages = get_tpm_attribute_from_simulator(host, port, "tpm_voltages")
@@ -681,16 +655,18 @@ def tile_subrack_power_thresholds_exceeded_fixture(
 @when("the Subracks board temperature thresholds are adjusted")
 @given("the Subracks board temperature thresholds are adjusted")
 def set_subrack_health_params(
-    station_devices: dict[str, tango.DeviceProxy],
+    functional_test_context: SpsTangoTestHarnessContext,
     change_alarms: Callable[..., None],
 ) -> None:
     """
     Set the board temperature thresholds of the Subrack.
 
-    :param station_devices: dictionary of device proxies.
+    :param functional_test_context: the test context of the
+        devices under test.
     :param change_alarms: changes alarm thresholds, and changes them back
         after the test.
     """
+    station_devices = functional_test_context.get_station_devices()
     for subrack in station_devices["Subracks"]:
         change_alarms(
             subrack,
@@ -718,7 +694,9 @@ def set_tile_subrack_power_thresholds_exceeded(
 
 
 @when("the Station healthThresholds are adjusted")
-def set_station_health_params(station_devices: dict[str, tango.DeviceProxy]) -> None:
+def set_station_health_params(
+    functional_test_context: SpsTangoTestHarnessContext,
+) -> None:
     """
     Set the health thresholds of the Station.
 
@@ -726,8 +704,10 @@ def set_station_health_params(station_devices: dict[str, tango.DeviceProxy]) -> 
     of [1, 1, 1] to [2, 2, 2] so that one failed subrack will not cause
     health to be FAILED.
 
-    :param station_devices: dictionary of device proxies.
+    :param functional_test_context: the test context of the
+        devices under test.
     """
+    station_devices = functional_test_context.get_station_devices()
     new_health_params = {
         "subracks": [2, 2, 2],
     }
@@ -737,18 +717,19 @@ def set_station_health_params(station_devices: dict[str, tango.DeviceProxy]) -> 
 
 @when("all attributes are read on a Tile")
 def read_all_tile_attributes(
-    station_devices: dict[str, tango.DeviceProxy],
+    functional_test_context: SpsTangoTestHarnessContext,
     attribute_read_info: dict[tuple[str, str], Any],
     excluded_tile_attributes: list[str],
 ) -> None:
     """
     Read all attributes on a Tile, assert we got a value.
 
-    :param station_devices: A fixture containing the
-        station devices.
+    :param functional_test_context: the test context of the
+        devices under test.
     :param attribute_read_info: A dict of values returned by an attribute read.
     :param excluded_tile_attributes: A list of attributes to not check.
     """
+    station_devices = functional_test_context.get_station_devices()
     # Allow a time for all attributes to be polled.
     # Slight regression from fix implementation SKB-1440.
     # We split up a poll into 3 polls.
@@ -770,8 +751,9 @@ def read_all_tile_attributes(
                 "dsp_station_beamf_discarded_or_flagged_packet_count_fpga0",
                 "dsp_station_beamf_discarded_or_flagged_packet_count_fpga1",
             ]
+        all_excluded_tile_attributes = tile_excluded_attributes
         if tile.useAttributesForHealth:
-            all_excluded_tile_attributes = tile_excluded_attributes + [
+            all_excluded_tile_attributes += [
                 "dspHealth",
                 "ioHealth",
                 "timingHealth",
@@ -784,6 +766,7 @@ def read_all_tile_attributes(
         for attr in tile.get_attribute_list():
             if attr in all_excluded_tile_attributes:
                 continue
+            value = getattr(tile, attr, None)
             try:
                 value = getattr(tile, attr, None)
             except tango.DevFailed as df:
@@ -815,19 +798,20 @@ def check_attribute_read_success(
 
 @then(parsers.cfparse("the {device_group} reports that it is {programming_state}"))
 def check_device_programming_state(
-    station_devices: dict[str, tango.DeviceProxy],
+    functional_test_context: SpsTangoTestHarnessContext,
     device_group: str,
     programming_state: str,
 ) -> None:
     """
     Check the tileProgrammingState of a device.
 
-    :param station_devices: A fixture containing the
-        station devices.
+    :param functional_test_context: the test context of the
+        devices under test.
     :param device_group: The device group to check.
         Must be Station or Tile.
     :param programming_state: The programming state to check for.
     """
+    station_devices = functional_test_context.get_station_devices()
     for device in station_devices[device_group]:
         # List from Station, str from Tile.
         device_programming_state = device.tileProgrammingState

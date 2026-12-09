@@ -1876,7 +1876,11 @@ def test_station_summary_change_events(
     change_event_callbacks["attribute_change"].assert_change_event(True)
 
     setattr(mock_tile_device_proxies[0], tile_attribute_name, False)
-    change_event_callbacks["attribute_change"].assert_change_event(False)
+    # The setattr loop above can still be queued at subscribe time, and each
+    # update pushes another True event ahead of this False.
+    change_event_callbacks["attribute_change"].assert_change_event(
+        False, lookahead=10, consume_nonmatches=True
+    )
 
     setattr(mock_tile_device_proxies[0], tile_attribute_name, True)
     change_event_callbacks["attribute_change"].assert_change_event(True)

@@ -2364,6 +2364,8 @@ class SpsStationComponentManager(
         if power is not None:
             with self._power_state_lock:
                 self._subrack_power_states[fqdn] = power
+                if self._component_state_callback is not None:
+                    self._component_state_callback(device_name=fqdn, power=power)
                 self._evaluate_power_state()
         # Old health model.
         if health is not None:

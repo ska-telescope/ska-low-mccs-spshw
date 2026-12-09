@@ -935,6 +935,78 @@ def test_get_calibration_daq_returns_none_when_neither_configured(
     assert trl == ""
 
 
+def _daq_with_directory(directory: str) -> SimpleNamespace:
+    """
+    Return a stand-in DAQ proxy whose configuration has the given directory.
+
+    :param directory: the directory that the DAQ reports.
+
+    :return: the stand-in DAQ proxy.
+    """
+    tango_proxy = unittest.mock.Mock()
+    tango_proxy.getconfiguration.return_value = json.dumps({"directory": directory})
+    return SimpleNamespace(_proxy=tango_proxy)
+
+
+def test_calibration_daq_path_reads_calibration_daq_not_lmc_daq(
+    station_component_manager: SpsStationComponentManager,
+) -> None:
+    """
+    Test that the path comes from the Calibration DAQ when there is one.
+
+    Calibration never starts the LMC DAQ in this case, so the LMC DAQ keeps
+    its default directory "." and must not be the source of the path.
+
+    :param station_component_manager: the SPS station component manager under test.
+    """
+    adr55_path = "/product/eb-t0001-20261203-00001/ska-low-mccs/1234/correlator_data"
+    station_component_manager._lmc_daq_proxy = _daq_with_directory(
+        "."
+    )  # type: ignore[assignment]
+    station_component_manager._lmc_daq_trl = "low-mccs/daqreceiver/lmc"
+    station_component_manager._calibration_daq_proxy = _daq_with_directory(
+        adr55_path
+    )  # type: ignore[assignment]
+    station_component_manager._calibration_daq_trl = "low-mccs/daqreceiver/calibration"
+
+    assert station_component_manager.calibration_daq_path() == adr55_path
+
+
+def test_calibration_daq_path_falls_back_to_lmc_daq(
+    station_component_manager: SpsStationComponentManager,
+) -> None:
+    """
+    Test that the path comes from the LMC DAQ when there is no Calibration DAQ.
+
+    :param station_component_manager: the SPS station component manager under test.
+    """
+    adr55_path = "/product/eb-t0001-20261203-00001/ska-low-mccs/1234/correlator_data"
+    station_component_manager._lmc_daq_proxy = _daq_with_directory(
+        adr55_path
+    )  # type: ignore[assignment]
+    station_component_manager._lmc_daq_trl = "low-mccs/daqreceiver/lmc"
+    station_component_manager._calibration_daq_proxy = None
+    station_component_manager._calibration_daq_trl = ""
+
+    assert station_component_manager.calibration_daq_path() == adr55_path
+
+
+def test_calibration_daq_path_is_empty_when_no_daq(
+    station_component_manager: SpsStationComponentManager,
+) -> None:
+    """
+    Test that the path is empty when neither DAQ is available.
+
+    :param station_component_manager: the SPS station component manager under test.
+    """
+    station_component_manager._lmc_daq_proxy = None
+    station_component_manager._lmc_daq_trl = ""
+    station_component_manager._calibration_daq_proxy = None
+    station_component_manager._calibration_daq_trl = ""
+
+    assert station_component_manager.calibration_daq_path() == ""
+
+
 def test_daq_data_received_ignored_from_non_active_daq(
     station_component_manager: SpsStationComponentManager,
 ) -> None:

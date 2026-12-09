@@ -2342,22 +2342,18 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
     @attribute(
         dtype="DevString",
         label="Daq Path",
-        doc="The folder location where DAQ data files are stored.",
+        doc=(
+            "The folder location where the calibration DAQ stores data files. "
+            "This is the Calibration DAQ if there is one, else the LMC DAQ."
+        ),
     )
     def daqPath(self: SpsStation) -> str:
         """
-        Get DAQ data path.
+        Get the data path of the DAQ that calibration uses.
 
-        :return: Path where DAQ data files are stored.
+        :return: Path where the calibration DAQ stores data files.
         """
-        if (
-            self.component_manager._lmc_daq_proxy is None
-            or self.component_manager._lmc_daq_proxy._proxy is None
-        ):
-            return ""
-        return json.loads(
-            self.component_manager._lmc_daq_proxy._proxy.getconfiguration()
-        )["directory"]
+        return self.component_manager.calibration_daq_path()
 
     @attribute(
         dtype=(("DevFloat",),),

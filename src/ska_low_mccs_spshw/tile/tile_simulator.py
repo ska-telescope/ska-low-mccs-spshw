@@ -666,19 +666,6 @@ class MockTpm:
         """
         return self._40g_configuration.get((core_id, arp_table_entry))
 
-    def register_size(self: MockTpm, register: str) -> int:
-        """
-        Return the number of words in a register.
-
-        Every mocked register is one word. tpm-api's multireg_read_frames then
-        reads a timestamp register as a single word.
-
-        :param register: the register name.
-
-        :return: the number of words, which is always 1.
-        """
-        return 1
-
     def find_register(
         self: MockTpm,
         string: str,
@@ -3414,6 +3401,17 @@ class TileSimulator:
         :return: broadband RFI factor
         """
         return self._broadband_rfi_factor
+
+    @connected
+    def get_pointing_delay_load_time(self: TileSimulator) -> list[int]:
+        """
+        Get the last timed-load frame programmed on each FPGA.
+
+        :return: the load frame of FPGA 1 and FPGA 2, in units of 256
+            channelised frames. 0 when no timed load has been made.
+        """
+        assert self.tpm is not None
+        return [self.tpm[f"fpga{fpga}.beamf_fd.load_time"] for fpga in (1, 2)]
 
     @connected
     def get_all_pointing_delays(self: TileSimulator) -> list[list[list[list[float]]]]:

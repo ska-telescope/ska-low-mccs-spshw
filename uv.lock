@@ -1590,7 +1590,7 @@ requires-dist = [
     { name = "semver", specifier = ">=3.0.4,<4.0.0" },
     { name = "ska-control-model", extras = ["health-rollup"], specifier = ">=1.4.0,<2.0.0" },
     { name = "ska-low-mccs-common", specifier = ">=4.12.0" },
-    { name = "ska-low-sps-tpm-api", specifier = ">=5.3.1,<6.0.0" },
+    { name = "ska-low-sps-tpm-api", specifier = ">=5.4.0,<6.0.0" },
     { name = "ska-ser-snmp", specifier = ">=0.6.1,<1.0.0" },
     { name = "ska-tango-base", specifier = ">=1.6.1,<2.0.0" },
     { name = "ska-telmodel-client", specifier = ">=1.31.0,<2.0.0" },
@@ -1650,15 +1650,15 @@ docs = [
 
 [[package]]
 name = "ska-low-sps-tpm-api"
-version = "5.3.1"
+version = "5.4.0"
 source = { registry = "https://artefact.skao.int/repository/pypi-internal/simple" }
 dependencies = [
     { name = "future" },
     { name = "numpy" },
 ]
-sdist = { url = "https://artefact.skao.int/repository/pypi-internal/packages/ska-low-sps-tpm-api/5.3.1/ska_low_sps_tpm_api-5.3.1.tar.gz", hash = "sha256:1c96af37f9f03e2724e00e65afea728c879e3605fb69e3e7a7377d16c61beb71", size = 194264, upload-time = "2026-11-27T15:57:47.695Z" }
+sdist = { url = "https://artefact.skao.int/repository/pypi-internal/packages/ska-low-sps-tpm-api/5.4.0/ska_low_sps_tpm_api-5.4.0.tar.gz", hash = "sha256:89d96f8a38b41b96d4f01015bb937e46c917772dddc63783f5dffb1eac820b2c", size = 194956, upload-time = "2026-12-10T09:59:49.838Z" }
 wheels = [
-    { url = "https://artefact.skao.int/repository/pypi-internal/packages/ska-low-sps-tpm-api/5.3.1/ska_low_sps_tpm_api-5.3.1-py3-none-any.whl", hash = "sha256:d8e14a51059dea731896ad9718d3be42c9007f93c1faa4073cc729674de3474d", size = 220823, upload-time = "2026-11-27T15:57:47.335Z" },
+    { url = "https://artefact.skao.int/repository/pypi-internal/packages/ska-low-sps-tpm-api/5.4.0/ska_low_sps_tpm_api-5.4.0-py3-none-any.whl", hash = "sha256:3e0bfb566a9dcb503cccc7e19c0ef9ee3ace55fef3ee7634bbf474e6b98c97a6", size = 221542, upload-time = "2026-12-10T09:59:49.47Z" },
 ]
 
 [[package]]

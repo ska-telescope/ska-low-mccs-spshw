@@ -34,7 +34,6 @@ from ska_low_sps_tpm_api.base.definitions import (
     LibraryError,
     RegisterInfo,
 )
-from ska_low_sps_tpm_api.base.utils import multireg_read_frames
 from ska_low_sps_tpm_api.tile import Tile
 from ska_tango_base.base import TaskCallbackType, check_communicating
 from ska_tango_base.executor import TaskExecutor, TaskExecutorComponentManager
@@ -4766,20 +4765,6 @@ class TileComponentManager(
         ):
             return self.tile.read_all_live_calibration_coefficients()
 
-    def _read_pointing_delays_load_frames(self: TileComponentManager) -> list[int]:
-        """
-        Read the frame at which each FPGA last loaded or will load pointing delays.
-
-        tpm-api has no getter for the load_time register yet, so this reads it
-        directly. Both FPGAs are read, as each has its own register.
-
-        :return: the load frame of each FPGA, in units of 256 channelised frames.
-        """
-        return [
-            multireg_read_frames(self.tile.tpm, f"fpga{fpga}.beamf_fd.load_time")
-            for fpga in (1, 2)
-        ]
-
     def _poll_pointing_delays(self: TileComponentManager) -> None:
         """
         Read the pointing delays, and publish them with the time they load at.
@@ -4794,9 +4779,9 @@ class TileComponentManager(
         which means no delays have been loaded yet. When a pair is not
         published, the attribute keeps the last pair that was.
         """
-        load_frames = self._read_pointing_delays_load_frames()
+        load_frames = self.tile.get_pointing_delay_load_time()
         pointing_delays = self._get_all_pointing_delays()
-        load_frames += self._read_pointing_delays_load_frames()
+        load_frames += self.tile.get_pointing_delay_load_time()
         # A load frame of 0 means no delays have been loaded yet.
         if (
             len(set(load_frames)) != 1

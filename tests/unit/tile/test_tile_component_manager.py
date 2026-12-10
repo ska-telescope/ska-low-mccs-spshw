@@ -989,6 +989,47 @@ class TestStaticSimulator:  # pylint: disable=too-many-public-methods
         now = datetime.datetime.now(datetime.timezone.utc)
         assert abs((value - now).total_seconds()) < 10
 
+    def test_poll_acquisition_start_time(
+        self: TestStaticSimulator,
+        tile_component_manager: TileComponentManager,
+        tile_simulator: TileSimulator,
+    ) -> None:
+        """
+        Test that the acquisition start time is the time the tile started.
+
+        A global start time moves the FPGA reference time but not the
+        acquisition start time. Before acquisition starts the poll returns
+        None, so the attribute is invalid.
+
+        :param tile_component_manager: the tile_component_manager class
+            object under test.
+        :param tile_simulator: The tile simulator instance.
+        """
+        tile_simulator.connect()
+        assert tile_simulator.tpm is not None
+        channelizer_valid = [
+            f"fpga{fpga}.dsp_regfile.stream_status.channelizer_vld" for fpga in (1, 2)
+        ]
+
+        # The simulator only marks acquisition started once the sync time has
+        # passed, so a future sync time keeps it stopped.
+        tile_simulator.start_acquisition(start_time=int(time.time()) + 1000)
+        for register in channelizer_valid:
+            tile_simulator.tpm[register] = 0
+        assert tile_component_manager._poll_acquisition_start_time() is None
+
+        start_time = int(time.time()) - 100
+        global_start_time = start_time - 864
+        tile_simulator.start_acquisition(
+            start_time=start_time, delay=2, global_start_time=global_start_time
+        )
+        for register in channelizer_valid:
+            tile_simulator.tpm[register] = 1
+        assert tile_component_manager._poll_acquisition_start_time() == (
+            str_from_float_epoch_utc_time(start_time + 2)
+        )
+        assert tile_component_manager.fpga_reference_time == global_start_time
+
     @pytest.mark.parametrize(
         ("attribute_name", "initial_value", "values_to_write"),
         (

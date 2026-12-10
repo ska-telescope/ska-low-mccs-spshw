@@ -108,6 +108,10 @@ as *RW*.
     format. As synchronisation occurs at a second boundary, the seconds part is always
     integer. Before the *StartAcquisition* command 
 
+  * *acquisitionStartTime*: Time at which the tile started acquisition. String in UTC
+    format, with an integer seconds part. It can be later than *fpgaReferenceTime*,
+    which is the global sync time. The value is invalid until acquisition starts.
+
   * *fpgasUnixTime*: Time in Unix seconds for the two FPGAs. Array of 2 integers. Time 
     should be consistent with the integer part of the time returned by the Python 
     ``time.time()`` method. String in UTC format

@@ -505,6 +505,7 @@ class MockTpm:
         "fpga1.pps_manager.pps_detected": 1,
         "fpga2.pps_manager.pps_detected": 1,
         "fpga1.pps_manager.sync_time_val": 0,
+        "fpga1.pps_manager.sync_time_actual_val": 0,
         "fpga1.beamf_fd.load_time": 0,
         "fpga2.beamf_fd.load_time": 0,
     }
@@ -2830,15 +2831,29 @@ class TileSimulator:
         """
         # if global start time is set, either in parameter or in attribute,
         # use it as sync time
-        if global_start_time:
-            sync_time = global_start_time
-        elif start_time is None:
-            sync_time = int(time.time()) + delay
-        else:
-            sync_time = start_time + delay
+        actual_sync_time = (
+            int(time.time()) if start_time is None else start_time
+        ) + delay
+        sync_time = global_start_time or actual_sync_time
 
         self.sync_time = sync_time  # type: ignore
         self.tpm["fpga1.pps_manager.sync_time_val"] = sync_time  # type: ignore
+        self.tpm["fpga1.pps_manager.sync_time_actual_val"] = (  # type: ignore
+            actual_sync_time
+        )
+
+    @connected
+    def get_acquisition_start_time(self: TileSimulator) -> int | None:
+        """
+        Get the time at which acquisition started.
+
+        :return: the acquisition start time in Unix seconds, or None if
+            acquisition has not started.
+        """
+        if not self.acquisition_started:
+            return None
+        assert self.tpm is not None
+        return self.tpm["fpga1.pps_manager.sync_time_actual_val"]
 
     @check_mocked_overheating
     @connected

@@ -57,6 +57,7 @@ from ska_low_mccs_spshw.tile.attribute_converters import (
     udp_error_count_to_list,
 )
 from ska_low_mccs_spshw.tile.tile_poll_management import RequestIterator
+from ska_low_mccs_spshw.time_utils import float_epoch_from_str_utc_time
 from tests.harness import SpsTangoTestHarness, SpsTangoTestHarnessContext
 from tests.test_tools import (
     LRCManager,
@@ -635,6 +636,7 @@ def change_event_callbacks_fixture() -> MockTangoEventCallbackGroup:
         callbacks.
     """
     return MockTangoEventCallbackGroup(
+        "acquisition_start_time",
         "admin_mode",
         "health_state",
         "state",
@@ -2572,6 +2574,40 @@ class TestMccsTile:
             == AttrQuality.ATTR_INVALID
         )
         assert on_tile_device.state() == DevState.OFF
+
+    def test_acquisition_start_time(
+        self: TestMccsTile,
+        on_tile_device: MccsDeviceProxy,
+        change_event_callbacks: MockTangoEventCallbackGroup,
+    ) -> None:
+        """
+        Test that acquisitionStartTime reports when the tile started acquisition.
+
+        The tile starts acquisition at the end of initialisation, so the time
+        is within a few seconds of now.
+
+        :param on_tile_device: fixture that provides a proxy to a tile that
+            is on and synchronised.
+        :param change_event_callbacks: dictionary of Tango change event
+            callbacks with asynchrony support.
+        """
+
+        class _RecentUtcTime:  # pylint: disable=too-few-public-methods
+            """Match a UTC time string within 30 seconds of now."""
+
+            def __eq__(self: _RecentUtcTime, other: object) -> bool:
+                if not isinstance(other, str):
+                    return False
+                return abs(float_epoch_from_str_utc_time(other) - time.time()) < 30
+
+        on_tile_device.subscribe_event(
+            "acquisitionStartTime",
+            EventType.CHANGE_EVENT,
+            change_event_callbacks["acquisition_start_time"],
+        )
+        change_event_callbacks["acquisition_start_time"].assert_change_event(
+            _RecentUtcTime(), lookahead=2, consume_nonmatches=True
+        )
 
     @pytest.mark.parametrize(
         ("attribute", "initial_value", "write_value"),

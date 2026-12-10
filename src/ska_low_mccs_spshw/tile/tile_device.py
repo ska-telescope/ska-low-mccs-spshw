@@ -235,6 +235,7 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
     fpgaTime_signal: AttrSignal[str] = AttrSignal[str]()
     currentFrame_signal: AttrSignal[int] = AttrSignal[int]()
     fpgaFrameTime_signal: AttrSignal[str] = AttrSignal[str]()
+    acquisitionStartTime_signal: AttrSignal[str] = AttrSignal[str]()
     tile_info_signal: AttrSignal[dict] = AttrSignal[dict]()
     fortyGbDestinationIps_signal: AttrSignal[list] = AttrSignal[list]()
     fortyGbDestinationPorts_signal: AttrSignal[list] = AttrSignal[list]()
@@ -610,6 +611,7 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
         "fpga_time": "fpgaTime_signal",
         "fpga_current_frame": "currentFrame_signal",
         "fpga_frame_time": "fpgaFrameTime_signal",
+        "acquisition_start_time": "acquisitionStartTime_signal",
         "tile_info": "tile_info_signal",
         "forty_gb_destination_ips": "fortyGbDestinationIps_signal",
         "forty_gb_destination_ports": "fortyGbDestinationPorts_signal",
@@ -4623,6 +4625,13 @@ class MccsTile(MccsBaseDevice[TileComponentManager]):
         dtype="DevString",
         label="FPGA Frame Time",
         doc="The FPGA frame timestamp, in UTC format",
+    )
+
+    acquisitionStartTime = attribute_from_signal(
+        acquisitionStartTime_signal,
+        dtype="DevString",
+        label="Acquisition Start Time",
+        doc="The time at which the tile started acquisition, in UTC format",
     )
 
     antennaIds = attribute_from_signal(

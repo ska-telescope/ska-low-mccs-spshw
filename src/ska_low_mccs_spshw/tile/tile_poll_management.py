@@ -224,6 +224,7 @@ class RequestIterator:
         "40G_PACKET_COUNT",
     ]
     SYNCHRONISED_POLLED_ATTRIBUTES = [
+        "ACQUISITION_START_TIME",
         "ADC_RMS",
         "BEAMFORMER_TABLE",
         "CHECK_ALARM_STATUS",

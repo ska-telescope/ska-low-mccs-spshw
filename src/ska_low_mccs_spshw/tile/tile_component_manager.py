@@ -94,6 +94,7 @@ _ATTRIBUTE_MAP: Final = {
     "PPS_DELAY_CORRECTION": "pps_delay_correction",
     "IS_BEAMFORMER_RUNNING": "beamformer_running",
     "FPGA_REFERENCE_TIME": "fpga_reference_time",
+    "ACQUISITION_START_TIME": "acquisition_start_time",
     "PHASE_TERMINAL_COUNT": "phase_terminal_count",
     "PPS_DELAY": "pps_delay",
     "PPS_DRIFT": "pps_drift",
@@ -622,6 +623,12 @@ class TileComponentManager(
                 request = TileRequest(
                     _ATTRIBUTE_MAP[request_spec],
                     lambda: self.formatted_fpga_reference_time,
+                    publish=True,
+                )
+            case "ACQUISITION_START_TIME":
+                request = TileRequest(
+                    _ATTRIBUTE_MAP[request_spec],
+                    self._poll_acquisition_start_time,
                     publish=True,
                 )
             case "TILE_BEAMFORMER_FRAME":
@@ -2260,6 +2267,22 @@ class TileComponentManager(
             raise_exception=True,
         ):
             return self.tile["fpga1.pps_manager.sync_time_val"]
+
+    def _poll_acquisition_start_time(self: TileComponentManager) -> str | None:
+        """
+        Read the time at which this tile started acquisition.
+
+        This is the firmware sync_time_actual_val register. It differs from
+        the FPGA reference time, which is the global sync time that the frame
+        count is referenced to.
+
+        :return: the acquisition start time in UTC format, or None if
+            acquisition has not started.
+        """
+        start_time = self.tile.get_acquisition_start_time()
+        if start_time is None:
+            return None
+        return self._tile_time.format_time_from_timestamp(start_time)
 
     @property
     def fpga_frame_time(self: TileComponentManager) -> str:

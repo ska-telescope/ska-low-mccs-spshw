@@ -29,7 +29,6 @@ import yaml
 from ska_control_model import AdminMode
 from ska_tango_testing.mock.tango import MockTangoEventCallbackGroup
 
-from ska_low_mccs_spshw.subrack import SubrackData, SubrackSimulator
 from tests.harness import (
     SpsTangoTestHarness,
     SpsTangoTestHarnessContext,
@@ -194,21 +193,6 @@ def nof_channels_fixture() -> int:
     :returns: Number of channels (384).
     """
     return 384
-
-
-@pytest.fixture(name="subrack_simulator")
-def subrack_simulator_fixture(
-    subrack_simulator_config: dict[str, Any],
-) -> SubrackSimulator:
-    """
-    Return a subrack simulator.
-
-    :param subrack_simulator_config: a keyword dictionary that specifies
-        the desired configuration of the simulator backend.
-
-    :return: a subrack simulator.
-    """
-    return SubrackSimulator(bios_version="1.8.0", **subrack_simulator_config)
 
 
 @pytest.fixture(name="nof_pols")
@@ -551,6 +535,12 @@ def functional_test_context_fixture(
     :yields: a Tango context containing the devices under test
     """
     if not true_context:
+        # Deferred import: the simulator ships only with the dev/test
+        # environment, not in the test-runner pod used against a real
+        # deployment, so importing it at module level would break collection.
+        # pylint: disable-next=import-outside-toplevel
+        from ska_low_mccs_spshw.subrack import SubrackData, SubrackSimulator
+
         with patch(
             "ska_low_mccs_spshw.tile.tile_device._get_firmware_threshold_db_connection"
         ) as mock_get_db_connection:

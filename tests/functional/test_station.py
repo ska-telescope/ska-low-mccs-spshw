@@ -834,7 +834,6 @@ def stressed_tiles_fixture(
         State left modified by test.
     """
     expected_states_after_init = [
-        tango.DevState.UNKNOWN,
         tango.DevState.DISABLE,
         tango.DevState.INIT,
         tango.DevState.DISABLE,
@@ -896,12 +895,8 @@ def stressed_tiles_fixture(
                     tile.delete_property(unset)
                 tile.init()
 
-                # consume_nonmatches skips any events still queued from the
-                # stress test, so we wait for the restore's own transitions.
                 for state in expected_states_after_init:
-                    state_callback.assert_change_event(
-                        "state", state, lookahead=10, consume_nonmatches=True
-                    )
+                    state_callback.assert_change_event("state", state)
             except Exception as e:  # pylint: disable=broad-except
                 cleanup_errors.append(f"{tile.dev_name()}: {e}")
             finally:

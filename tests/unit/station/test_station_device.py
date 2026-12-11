@@ -20,7 +20,7 @@ import time
 import unittest.mock
 from datetime import timezone
 from logging import Logger
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Generator
 from unittest.mock import ANY, MagicMock, call, patch
 
 import numpy as np
@@ -167,7 +167,7 @@ def test_context_fixture(
     mock_daq_device_proxy: unittest.mock.Mock,
     mock_wren_device_proxy: unittest.mock.Mock,
     patched_sps_station_device_class: type[SpsStation],
-) -> Iterator[SpsTangoTestHarnessContext]:
+) -> Generator[SpsTangoTestHarnessContext]:
     """
     Return a test context in which an SPS station Tango device is running.
 
@@ -284,6 +284,87 @@ def daq_device_fixture(
     :yield: the station Tango device under test.
     """
     yield test_context.get_daq_device()
+
+
+@pytest.mark.parametrize(
+    ("pps_delay_thresholds", "rollup_thresholds", "error_raised"),
+    [
+        pytest.param("{,,}", HEALTH_ROLLUP_THRESHOLDS_PROPERTY_VALUE, RuntimeError),
+        pytest.param("", HEALTH_ROLLUP_THRESHOLDS_PROPERTY_VALUE, tango.DevFailed),
+        pytest.param(None, HEALTH_ROLLUP_THRESHOLDS_PROPERTY_VALUE, tango.DevFailed),
+        pytest.param(HEALTH_PPS_DELAY_THRESHOLDS_PROPERTY_VALUE, "{,,}", RuntimeError),
+        pytest.param(HEALTH_PPS_DELAY_THRESHOLDS_PROPERTY_VALUE, "", tango.DevFailed),
+        pytest.param(HEALTH_PPS_DELAY_THRESHOLDS_PROPERTY_VALUE, None, tango.DevFailed),
+    ],
+)
+def test_broken_threshold_properties(
+    sdn_first_interface: str,
+    sdn_gateway: str,
+    csp_ingest_ip: str,
+    mock_subrack_device_proxy: unittest.mock.Mock,
+    mock_tile_device_proxies: list[unittest.mock.Mock],
+    mock_daq_device_proxy: unittest.mock.Mock,
+    mock_wren_device_proxy: unittest.mock.Mock,
+    patched_sps_station_device_class: type[SpsStation],
+    pps_delay_thresholds: str,
+    rollup_thresholds: str,
+    error_raised: type[BaseException],
+) -> None:
+    """
+    Test a broken threshold values.
+
+    Ensure that an exception is being raised when trying to create a
+    station device with faulty values.
+
+    :param sdn_first_interface: the first interface of the block
+        allocated to this station for science data.
+    :param sdn_gateway: the IP address of the SDN gateway
+    :param csp_ingest_ip: the IP address CSP ingests station beams on.
+    :param mock_subrack_device_proxy: a mock return as a device proxy to
+        the subrack device
+    :param mock_tile_device_proxies: mocks to return as device proxies to the tiles
+        devices
+    :param mock_daq_device_proxy: a fixture returning a mocked MccsDaqReceiver
+        for unittests.
+    :param mock_wren_device_proxy: a fixture returning a mocked WREN device
+        for unittests.
+    :param patched_sps_station_device_class: a subclass of SpsStation
+        that has been patched with extra commands that mock system under
+        control behaviours.
+    :param pps_delay_thresholds: value for the property.
+    :param rollup_thresholds: value for the property.
+    :param error_raised: which exception class will be raised by the test.
+    """
+    harness = SpsTangoTestHarness()
+    harness.add_mock_subrack_device(1, mock_subrack_device_proxy)
+    harness.add_mock_lmc_daq_device(mock_daq_device_proxy)
+    harness.add_mock_bandpass_daq_device(mock_daq_device_proxy)
+
+    for i, mock_tile_device_proxy in enumerate(mock_tile_device_proxies):
+        harness.add_mock_tile_device(i + 1, mock_tile_device_proxy)
+
+    harness.set_sps_station_device(
+        sdn_first_interface,
+        sdn_gateway,
+        subrack_ids=[1],
+        tile_ids=range(1, len(mock_tile_device_proxies) + 1),
+        csp_ingest_ip=csp_ingest_ip,
+        lmc_daq_trl=get_lmc_daq_name(),
+        bandpass_daq_trl=get_bandpass_daq_name(),
+        wren_trl="",  # This is a causing intermittent test failure.
+        device_class=patched_sps_station_device_class,
+        HealthPPSDelayThresholds=pps_delay_thresholds,
+        HealthRollupThresholds=rollup_thresholds,
+    )
+
+    # SpsStationComponentManager builds a real tango.Group over the tiles.
+    # A real Group makes genuine Tango connections, which don't exist for
+    # the mocked tile devices in this harness, so we substitute a fake
+    # that fans out to the same registered mocks instead.
+    with pytest.raises(error_raised), unittest.mock.patch.object(
+        tango, "Group", FakeGroup
+    ), harness as context:
+        context.get_sps_station_device()
 
 
 @pytest.mark.parametrize(

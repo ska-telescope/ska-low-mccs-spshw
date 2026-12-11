@@ -394,12 +394,26 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         self.set_change_event("healthReport", True, True)
         self.set_archive_event("healthReport", True, True)
         self._health_timestamp = time.time()
-        self._health_pps_delay_thresholds = json.loads(self.HealthPPSDelayThresholds)
 
-        self._health_rollup_thresholds = {
-            key: tuple(value)
-            for key, value in json.loads(self.HealthRollupThresholds).items()
-        }
+        try:
+            self._health_pps_delay_thresholds = json.loads(
+                self.HealthPPSDelayThresholds
+            )
+
+            self._health_rollup_thresholds = {
+                key: tuple(value)
+                for key, value in json.loads(self.HealthRollupThresholds).items()
+            }
+
+        except Exception as ee:  # pylint: disable=broad-exception-caught
+            self.logger.error(f"Caught exception reading threshold properties:\n {ee}")
+            tango.Except.throw_exception(
+                "Property Parsing Failed",
+                "Failed to parse a property",
+                f"Exception: {ee}",
+                tango.ErrSeverity.PANIC,
+            )
+
         self._health_rollup, self._health_rollup_devices = self._setup_health_rollup()
         self._health_model = SpsStationHealthModel(
             self.SubrackFQDNs,

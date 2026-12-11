@@ -2684,6 +2684,7 @@ class TileSimulator:
             "raw_synchronised" if sync else "raw", ("", None)
         )
         self.spead_data_simulator.station_id = self._station_id
+        self.spead_data_simulator.tile_id = self._tile_id
         self.spead_data_simulator.set_destination_ip(dst_ip or "", dst_port or 8080)
         self.spead_data_simulator.send_raw_data(1)
 
@@ -2727,6 +2728,7 @@ class TileSimulator:
 
         dst_ip, dst_port = self._lmc_destinations.get("channelised", ("", None))
         self.spead_data_simulator.station_id = self._station_id
+        self.spead_data_simulator.tile_id = self._tile_id
         self.spead_data_simulator.set_destination_ip(dst_ip or "", dst_port or 8080)
         # The simulator sends integrated channel data in place of a burst, so
         # number_of_samples does not apply.

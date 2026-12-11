@@ -19,16 +19,16 @@ platform:
             - 1
             - 2
         tpms:
-          tpm10:
-            id: 9
+          tpm01:
+            id: 0
             simulated: true
             host: 10.0.10.201
             port: 10000
             version: tpm_v1_6
             subrack: sr1
             subrack_slot: 1
-          tpm11:
-            id: 10
+          tpm02:
+            id: 1
             simulated: true
             host: 10.0.10.202
             port: 10000

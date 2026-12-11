@@ -38,6 +38,17 @@ from tests.test_tools import AttributeWaiter, wait_for_lrc_result
 
 RFC_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
 STRESS_TEST_PHASE_DURATION = 90.0  # seconds
+# ``stressed_tiles`` scales the tile properties below to this fraction of
+# their current values: a faster poll loop and a shorter hardware-lock
+# timeout make the SKB-1440 lock contention more likely to surface.
+STRESS_TEST_TILE_PROPERTY_FRACTION: Final[float] = 0.75
+# The stressed tile properties, with MccsTile's ``default_value`` for each,
+# used when the property is not set in the Tango database. (They cannot be
+# imported: the k8s test-runner pod does not install ska_low_mccs_spshw.)
+STRESSED_TILE_PROPERTY_DEFAULTS: Final[dict[str, float]] = {
+    "PollRate": 0.4,  # seconds
+    "DefaultLockTimeout": 0.4,  # seconds
+}
 NOF_CHANNEL_GROUPS = 48
 ADC_CHANNELS: Final[int] = 32  # Number of ADC channels per tile, used in tests.
 ADC_RESOLUTION: Final[float] = 2.5
@@ -831,29 +842,38 @@ def stressed_tiles_fixture(
         tango.DevState.ON,
     ]
 
-    original_properties = []
+    # One entry per tile touched, so teardown restores exactly those tiles
+    # and waits on each tile's own state callback (not the last one made).
+    stressed: list[tuple[tango.DeviceProxy, Any, MockTangoEventCallbackGroup, int]] = []
 
     try:
         for tile in station_tiles:
-            props = tile.get_property("PollRate")
-            props.update(tile.get_property("DefaultLockTimeout"))
-            original_properties.append(props)
-
-            tile.put_property({"PollRate": 0.05})
-            tile.put_property({"DefaultLockTimeout": 0.3})
+            # Raw database values, e.g. {"PollRate": ["0.4"]}; an unset
+            # property reads back as [].
+            props = tile.get_property(list(STRESSED_TILE_PROPERTY_DEFAULTS))
 
             state_callback = MockTangoEventCallbackGroup(
                 "state",
                 timeout=15,
             )
-            tile.subscribe_event(
+            sub_id = tile.subscribe_event(
                 "state",
                 tango.EventType.CHANGE_EVENT,
                 state_callback["state"],
             )
+            stressed.append((tile, props, state_callback, sub_id))
 
             state_callback.assert_change_event("state", tango.DevState.ON)
 
+            tile.put_property(
+                {
+                    name: STRESS_TEST_TILE_PROPERTY_FRACTION
+                    * (float(props[name][0]) if props[name] else default)
+                    for name, default in STRESSED_TILE_PROPERTY_DEFAULTS.items()
+                }
+            )
+
+            # Properties are only read at init, so reinitialise to apply them.
             tile.init()
 
             for state in expected_states_after_init:
@@ -864,17 +884,28 @@ def stressed_tiles_fixture(
     finally:
         cleanup_errors = []
 
-        for tile, props in zip(station_tiles, original_properties):
-            tile.put_property({"PollRate": props["PollRate"]})
-            tile.put_property({"DefaultLockTimeout": props["DefaultLockTimeout"]})
-
+        for tile, props, state_callback, sub_id in stressed:
             try:
+                # Put back what was set, and delete what was unset, so the
+                # tile falls back to its default rather than an empty value.
+                tile.put_property(
+                    {name: value for name, value in props.items() if value}
+                )
+                unset = [name for name, value in props.items() if not value]
+                if unset:
+                    tile.delete_property(unset)
                 tile.init()
 
+                # consume_nonmatches skips any events still queued from the
+                # stress test, so we wait for the restore's own transitions.
                 for state in expected_states_after_init:
-                    state_callback.assert_change_event("state", state)
+                    state_callback.assert_change_event(
+                        "state", state, lookahead=10, consume_nonmatches=True
+                    )
             except Exception as e:  # pylint: disable=broad-except
-                cleanup_errors.append(f"{tile}: {e}")
+                cleanup_errors.append(f"{tile.dev_name()}: {e}")
+            finally:
+                tile.unsubscribe_event(sub_id)
 
         if cleanup_errors:
             raise RuntimeError(
@@ -888,6 +919,7 @@ def stress_test_interface(
     station_tiles: list[tango.DeviceProxy],
     excluded_tile_attributes: list[str],
     stress_test_failures: list[str],
+    stressed_tiles: None,
 ) -> None:
     """
     Stress test the SpsStation/Tile interface to check for lock contention.
@@ -904,6 +936,9 @@ def stress_test_interface(
         of the exported tiles. Or Empty list if no devices exported.
     :param excluded_tile_attributes: A list of attributes to not poll.
     :param stress_test_failures: a list to record failure descriptions in.
+    :param stressed_tiles: fixture that reconfigures the tiles with a fast
+        poll rate and short lock timeout for the duration of the test, to
+        make lock contention more likely to surface.
 
     :raises RuntimeError: When unable to join thread in timeout period.
     """

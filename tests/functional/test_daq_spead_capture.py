@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from typing import Callable
+from typing import Callable, Iterator
 
 import pytest
 import tango
@@ -139,12 +139,15 @@ def subrack_device_fixture(
     return functional_test_context.get_subrack_device(subrack_id)
 
 
-@given(parsers.parse("DAQ is ready to receive {data_type} data type."))
+@given(
+    parsers.parse("DAQ is ready to receive {data_type} data type."),
+    target_fixture="daq_receiving",
+)
 def daq_ready_to_receive_beam(
     daq_device: tango.DeviceProxy,
     data_type: str,
     change_event_callbacks: MockTangoEventCallbackGroup,
-) -> None:
+) -> Iterator[None]:
     """
     Configure the Daq device for select data type.
 
@@ -152,6 +155,8 @@ def daq_ready_to_receive_beam(
     :param data_type: The data type to configure DAQ with
     :param change_event_callbacks: a dictionary of callables to be used as
         tango change event callbacks.
+
+    :yields: nothing; on teardown the DAQ is stopped.
     """
     # Set initial state.
     if daq_device.state() != tango.DevState.ON:
@@ -179,6 +184,15 @@ def daq_ready_to_receive_beam(
         change_event_callbacks["daq_xPolBandpass"],
     )
     change_event_callbacks["daq_xPolBandpass"].assert_change_event(Anything)
+
+    yield
+
+    # Stop the consumers left running by this scenario. With more than one
+    # tile, a part-filled integration can be completed by a later integration
+    # from the same tile, so the DAQ reports double the expected packets and
+    # relativeNofPacketsDiff stays in alarm until the DAQ is stopped.
+    daq_device.Stop()
+    poll_until_consumers_stopped(daq_device)
 
 
 @given("MccsTile is routed to daq")
@@ -233,7 +247,7 @@ def send_simulated_data(
     tile_device: tango.DeviceProxy,
     get_hdf5_count: Callable,
     hdf5_directory: str,
-) -> int:
+) -> Iterator[int]:
     """
     Start sending simulated data.
 
@@ -243,13 +257,15 @@ def send_simulated_data(
 
     :param hdf5_directory: path of the hdf5 output directory.
 
-    :return: the initial number of hdf5 files in directory.
+    :yields: the initial number of hdf5 files in directory.
     """
     clear_hdf5_directory(hdf5_directory)
     initial_count = get_hdf5_count()
     assert initial_count == 0
     tile_device.SendDataSamples(json.dumps({"data_type": "channel"}))
-    return initial_count
+    yield initial_count
+    # Stop the data transmission, else it will continue forever.
+    tile_device.StopIntegratedData()
 
 
 @then(parsers.cfparse("Daq receives data INTEGRATED_CHANNEL_DATA"))

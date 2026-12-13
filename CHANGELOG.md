@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* [THORN-553] Fix stressed_tiles fixture use
 * [THORN-838] SpsStation `daqPath` now reports the directory of the DAQ that calibration uses. This is the Calibration DAQ if `CalibrationDaqTRL` is set, else the LMC DAQ. It used to always read the LMC DAQ, so a station with a Calibration DAQ reported ".". The station calibrator then failed to store the path of every sweep after the first, because `path_to_data` is unique in the calibration store.
 * [THORN-357] `sonar-scan` now runs automatically on `main` only (manual elsewhere). Fixed the SonarQube config and applied some trivial code fixes for some issues found by sonarqube.
 * [THORN-831] Fix WREN simulator deployment for testing

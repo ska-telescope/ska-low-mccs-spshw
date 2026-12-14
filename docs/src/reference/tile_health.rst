@@ -24,9 +24,14 @@ and they can be inspected or changed at runtime using the standard PyTango
 attribute configuration API. **Tango itself** is responsible for comparing
 each new value against these thresholds and computing the resulting quality
 factor whenever the attribute is updated - ``MccsTile`` does not compute
-this quality factor itself. The thresholds are stored as **configuration in
-the Tango database**, not hardcoded in ``MccsTile``, so they can be inspected or
-retuned per-deployment without a code change.
+this quality factor itself.
+
+``MccsTile`` declares a default value for some of these thresholds in the
+attribute definition. The chart (class properties) and the platform's helmfile
+values (device properties) override these defaults at deployment, and Tango
+keeps the result as **configuration in the Tango database**. Thus you can
+inspect or retune the thresholds per-deployment without a code change. See
+:doc:`/guide/user/attribute_alarm_ranges` for where to set them.
 
 Some non-numeric attributes (for example boolean status flags) do not have
 alarm/warning thresholds in the Tango sense. For these, ``MccsTile``
@@ -231,6 +236,21 @@ The same worst-of-quality evaluation is also applied per monitoring group
 its own intermediate ``*Health`` attribute (for example
 ``temperatureHealth``, ``voltageHealth``). The overall ``healthState`` is
 the worst-of-quality result across all monitored attributes on the device.
+
+TPM shutdown on a maximum alarm
+-------------------------------
+
+For some attributes, an alarm does more than change ``healthState``. When one
+of these attributes goes above its ``max_alarm`` threshold, ``MccsTile`` runs
+its ``Off`` command, which turns off the TPM:
+
+- ``temperatures_board``
+- ``temperatures_fpga0``
+- ``temperatures_fpga1``
+
+If ``MccsTile`` cannot read the alarm status of one of these attributes, it also
+turns off the TPM, as a safety measure. ``MccsTile`` does not do this check
+while the device is stopping.
 
 healthReport
 ------------

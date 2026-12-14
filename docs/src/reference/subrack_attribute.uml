@@ -1,14 +1,24 @@
+@startuml
 participant "Initiator" as Initiator
-participant "Subrack\nDevice" as Subrack_dv
-participant "Subrack\nDriver" as Subrack_drv
-participant "Hardware\nServer" as Hw_server
-participant "Subrack\nServer" as Subrack
+participant "MccsSubrack\n(Tango device)" as Subrack_dv
+participant "SubrackDriver" as Subrack_drv
+participant "WebHardwareClient" as Hw_client
+participant "SMB\n(HTTP server)" as Subrack
 
-Initiator -> Subrack_dv: get_attribute("TpmCurrents")
-Subrack_dv -> Subrack_drv: tpm_currents()
-Subrack_drv -> Hw_server: read_attribute("tpm_currents")
-Hw_server -> Subrack: '...?type=getattribute&param=tpm_currents'
-Subrack -> Hw_server: '{...attribute:"tpm_currents",value=[1.0...]}'
-Hw_server -> Subrack_drv: {...attribute:"tpm_currents",value=[1.0...]}
-Subrack_drv -> Subrack_dv: [1.0, ...]
-Subrack_dv -> Initiator: (1.0, ..)
+== Poll loop (every UpdateRate seconds, default 15 s) ==
+
+Subrack_drv -> Hw_client: get_attribute("board_temperatures")
+Hw_client -> Subrack: GET /get/json.htm?type=getattribute&param=board_temperatures
+Subrack -> Hw_client: {"attribute": "board_temperatures", "status": "OK", "value": [35.5, 36.0]}
+Hw_client -> Subrack_drv: {..., "status": "OK", "value": [35.5, 36.0]}
+note over Subrack_drv: The same poll reads all\nthe other hardware attributes
+Subrack_drv -> Subrack_dv: component state callback\n(board_temperatures=[35.5, 36.0])
+Subrack_dv -> Subrack_dv: cache the value as boardTemperatures
+Subrack_dv ->> Initiator: change event on boardTemperatures\n(if the value changed)
+
+== Attribute read (at any time) ==
+
+Initiator -> Subrack_dv: read_attribute("boardTemperatures")
+Subrack_dv -> Initiator: (35.5, 36.0)
+note over Subrack_dv, Subrack: The device returns the cached value.\nA read does not send a request to the SMB.
+@enduml

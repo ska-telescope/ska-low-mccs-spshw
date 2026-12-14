@@ -1,27 +1,42 @@
+@startuml
 participant "Tile" as Tile
 participant "Initiator" as Initiator
-participant "Subrack\nDevice" as Subrack_dv
-participant "Subrack\nDriver" as Subrack_drv
-participant "Hardware\nServer" as Hw_server
-participant "Subrack\nServer" as Subrack
+participant "MccsSubrack\n(Tango device)" as Subrack_dv
+participant "SubrackDriver" as Subrack_drv
+participant "WebHardwareClient" as Hw_client
+participant "SMB\n(HTTP server)" as Subrack
 
-Tile -> Subrack_dv: subscribe_event()
-Initiator -> Subrack_dv: command_inout("TurnOnTpm",1)
-Subrack_dv -> Subrack_drv: turn_on_tpm(1)
-Subrack_drv -> Hw_server: execute_command("turn_on_tpm",1)
-Hw_server -> Subrack: '...?type=command&param=turn_on_tpm&value=1'
-Subrack -> Hw_server: '{...command:"turn_on_tpm",status=STARTED}'
-Hw_server -> Subrack_drv: {...command:"turn_on_tpm",status=STARTED]}
-Subrack_drv -> Hw_server: execute_command("command_completed")
-Hw_server -> Subrack: '...?type=command&param=command_completed'
-Subrack -> Hw_server: '{...command:"command_completed",retvalue=true}'
-Hw_server -> Subrack_drv: {...command:"command_completed",retvalue=True}
-Subrack_drv -> Subrack_dv: True
-Subrack_dv -> Subrack_drv: are_tpms_on()
-Subrack_drv -> Hw_server: read_attribute("are_tpms_on")
-Hw_server -> Subrack: '...?type=getattribute&param=are_tpms_on'
-Subrack -> Hw_server: '{...attribute:"are_tpms_on",value=[true, ...]}'
-Hw_server -> Subrack_drv: {...attribute:"tpm_currents",value=[True, ...]}
-Subrack_drv -> Subrack_dv: [True, ...]
-Subrack_drv -> Tile: _subrack_power_changed()
-Subrack_dv -> Initiator: True
+Tile -> Subrack_dv: subscribe_event("tpm1PowerState", CHANGE_EVENT)
+Initiator -> Subrack_dv: command_inout("PowerOnTpm", 1)
+Subrack_dv -> Initiator: [QUEUED, command_id]
+Subrack_dv -> Subrack_drv: turn_on_tpm(1, task_callback)
+note over Subrack_drv: The driver puts the command in its queue.\nThe next poll (every 0.1 s) sends it.
+
+Subrack_drv -> Hw_client: execute_command("turn_on_tpm", "1")
+Hw_client -> Subrack: GET /get/json.htm?type=command&param=turn_on_tpm&value=1
+Subrack -> Hw_client: {"command": "turn_on_tpm", "status": "STARTED"}
+Hw_client -> Subrack_drv: {..., "status": "STARTED"}
+note over Subrack_drv: The board is busy.\nEach poll now sends only command_completed.
+
+loop every 0.1 s, until retvalue is true
+    Subrack_drv -> Hw_client: execute_command("command_completed")
+    Hw_client -> Subrack: GET /get/json.htm?type=command&param=command_completed
+    Subrack -> Hw_client: {"command": "command_completed", "status": "OK", "retvalue": false}
+    Hw_client -> Subrack_drv: {..., "retvalue": false}
+end
+
+Subrack_drv -> Hw_client: execute_command("command_completed")
+Hw_client -> Subrack: GET /get/json.htm?type=command&param=command_completed
+Subrack -> Hw_client: {"command": "command_completed", "status": "OK", "retvalue": true}
+Hw_client -> Subrack_drv: {..., "retvalue": true}
+Subrack_drv -> Subrack_dv: task_callback(COMPLETED, (OK, "Command completed."))
+Subrack_dv ->> Initiator: longRunningCommandResult event
+
+note over Subrack_drv: The driver reads all the hardware\nattributes in the next poll.
+Subrack_drv -> Hw_client: get_attribute("tpm_on_off")
+Hw_client -> Subrack: GET /get/json.htm?type=getattribute&param=tpm_on_off
+Subrack -> Hw_client: {"attribute": "tpm_on_off", "status": "OK", "value": [true, ...]}
+Hw_client -> Subrack_drv: {..., "value": [true, ...]}
+Subrack_drv -> Subrack_dv: component state callback\n(tpm_on_off=[true, ...])
+Subrack_dv ->> Tile: change event: tpm1PowerState = ON
+@enduml

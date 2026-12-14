@@ -18,7 +18,7 @@ It is worth familiarising yourself with the physical SPS cabinet to
 understand how the Tango Devices map to physical topology.
 
 To understand an ``SpsStation``'s ability to operate, we can use its ``healthState`` and ``healthReport``
-attributes (see ``HealthState`` (https://developer.skao.int/projects/ska-control-model/en/0.3.4/health_state.html)).
+attributes (see ``HealthState`` (https://developer.skao.int/projects/ska-control-model/en/latest/health_state.html)).
 The health of the SpsStation is illustrated, in simplified form, in the diagrams below:
 
 

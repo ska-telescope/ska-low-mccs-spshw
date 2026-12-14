@@ -4,17 +4,18 @@ Subrack device to hardware
 
 The subrack Tango device controls a subrack management board (SMB), which in turn monitors and controls a SPS subrack. This turns on and off individual TPM boards, monitors TPM supply voltages, currents and temperatures, and manages cooling fans.
 
-The SMB is controlled by a ARM microcontroller and a standalone program. The subrack Tango device operates in the MCCS cluster, and communicates with the microcontroller to execute Tango functions. 
+The SMB is controlled by an ARM microcontroller and a standalone program. The subrack Tango device operates in the MCCS cluster, and communicates with the microcontroller to execute Tango functions.
 
-The subrack has 8 bays, numbered from 1 to 8, which host up to 8 TMB. All attributes related to bays (TMB) return a tuple of 8 elements, with element 0 corresponding to bay 1. Use of 1-based indexes for bays has been chosen to be more understandable by a human operator.
+The subrack has 8 bays, numbered from 1 to 8, which host up to 8 TPMs. All attributes related to bays (TPMs) return a tuple of 8 elements, with element 0 corresponding to bay 1. Use of 1-based indexes for bays has been chosen to be more understandable by a human operator.
 
 *****************************
 Remote hardware web interface
 *****************************
 
-The subrack device communicates with the actual hardware using a web based interface. The interface is implemented by the WebHardwareClient, with the protocol implemented by the HardwareClient class.
+The subrack device communicates with the actual hardware using a web based interface. The interface is implemented by the WebHardwareClient, with the protocol implemented by the HardwareClient class. Both classes are in ``ska-low-mccs-common``.
 
-This class interfaces with a remote hardware. It has 4 main methods: 
+This class interfaces with a remote hardware. It has 4 main methods:
+
 * connect() checks the connection status or reopens it. It returns True if the connection can be established.
 * get_attribute(attributeName) retrieves the current value of a hardware attribute
 * set_attribute(attributeName, value) sets the current value of a hardware attribute

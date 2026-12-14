@@ -167,6 +167,7 @@ The full map, as of this writing, is:
    "``timing_pll_count``", "``timing -> pll``"
    "``timing_pll_40g_status``", "``timing -> pll_40g``"
    "``timing_pll_40g_count``", "``timing -> pll_40g``"
+   "``timing_sync_time``", "``timing -> sync_time``"
    "``adcs_sysref_timing_requirements``", "``adcs -> sysref_timing_requirements``"
    "``adcs_sysref_counter``", "``adcs -> sysref_counter``"
    "``timing_clocks_fpga0``", "``timing -> clocks -> FPGA0``"

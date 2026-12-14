@@ -43,7 +43,6 @@ software for the SKA-Low radio telescope.
    reference/tile_test_generator.rst
    reference/subrack_driver.rst
    reference/subrack_health.rst
-   reference/pointing.rst
    reference/station.rst
    reference/station_synchronisation.rst
 

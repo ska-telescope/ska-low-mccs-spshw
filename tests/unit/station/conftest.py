@@ -269,7 +269,7 @@ def mock_tile_builder_fixture(
     builder.add_attribute("beamformerRegions", tile_initial_beamformer_regions)
     builder.add_attribute("tileProgrammingState", "Unknown")
     # Like a real tile, stamped with the time the delays load at. Every tile
-    # loads at the same time, so the station does not move any of them.
+    # has the same set, so the station publishes it.
     builder.add_attribute(
         "pointingDelays",
         (tile_initial_pointing_delays, 1_900_000_000.0, tango.AttrQuality.ATTR_VALID),

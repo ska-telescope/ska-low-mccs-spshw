@@ -3326,6 +3326,12 @@ class TileComponentManager(
                     [ResultCode.FAILED],
                     ["TileComponentManager: Tile access failed"],
                 )
+            # Read the set back now, so the tile publishes every set it
+            # applies, however often the pointing loop applies them.
+            try:
+                self._poll_pointing_delays()
+            except Exception as e:  # pylint: disable=broad-except
+                self.logger.warning(f"Pointing delay readback failed: {e}")
         if load_frame == 0:
             timing_msg = "immediately"
         elif frames_until_switch is not None:
@@ -4792,26 +4798,22 @@ class TileComponentManager(
         """
         Read the pointing delays, and publish them with the time they load at.
 
+        It runs after each ApplyPointingDelays and once per poll cycle.
         The firmware reads back the staged delay table, not the live delays.
         Each set is valid from the load_time register, which becomes the
-        attribute timestamp. The poll holds the hardware lock, but other clients
-        could still write. So load_time is read before and after the table, and
-        the pair is only published if all four reads agree. A pair read between
-        LoadPointingDelays and ApplyPointingDelays is not published either, as
-        load_time then belongs to the previous set. Nor is a load frame of 0,
-        which means no delays have been loaded yet. When a pair is not
-        published, the attribute keeps the last pair that was.
+        attribute timestamp. Nothing is read between LoadPointingDelays and
+        ApplyPointingDelays, as load_time then belongs to the previous set.
+        Nothing is published if the two FPGAs hold different load times, which
+        happens only after an interrupted load. Nor is a load frame of 0, which
+        means no delays have been loaded yet. When a pair is not published, the
+        attribute keeps the last pair that was.
         """
-        load_frames = self.tile.get_pointing_delay_load_time()
-        pointing_delays = self._get_all_pointing_delays()
-        load_frames += self.tile.get_pointing_delay_load_time()
-        # A load frame of 0 means no delays have been loaded yet.
-        if (
-            len(set(load_frames)) != 1
-            or load_frames[0] <= 0
-            or self._pointing_delays_staged
-        ):
+        if self._pointing_delays_staged:
             return
+        load_frames = self.tile.get_pointing_delay_load_time()
+        if len(set(load_frames)) != 1 or load_frames[0] <= 0:
+            return
+        pointing_delays = self._get_all_pointing_delays()
         self._update_attribute_callback(
             pointing_delays=(
                 pointing_delays,

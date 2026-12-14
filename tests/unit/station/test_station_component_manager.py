@@ -2263,9 +2263,10 @@ def test_pointing_delays(
         {tile_id: tile_initial_pointing_delays for tile_id in range(num_tiles)},
     )
 
-    # Each tile's delays are published as they arrive. Wait for the publish
-    # that holds every tile. Pointing delays are subscribed after every other
-    # tile attribute, so look far ahead.
+    # The tiles report the same set, so each report is published while every
+    # reported tile matches. Wait for the publish that holds every tile.
+    # Pointing delays are subscribed after every other tile attribute, so
+    # look far ahead.
     for _ in range(num_tiles):
         call = callbacks["component_state"].assert_call(
             pointingdelaystimestamp=Anything,
@@ -2321,65 +2322,89 @@ def test_pointing_delays_with_unsupported_beams_still_publishes(
                 tango.AttrQuality.ATTR_VALID,
                 event_timestamp=load_time,
             )
-        for _ in range(num_tiles):
+        # The last publish of each set holds every tile.
+        call = callbacks["component_state"].assert_call(
+            pointingdelaystimestamp=load_time,
+            pointingdelays=Anything,
+            lookahead=num_tiles,
+            consume_nonmatches=True,
+        )
+        while not np.array_equal(
+            np.isnan(call["call_kwargs"]["pointingdelays"]), np.isnan(expected)
+        ):
             call = callbacks["component_state"].assert_call(
                 pointingdelaystimestamp=load_time, pointingdelays=Anything
             )
         np.testing.assert_array_equal(call["call_kwargs"]["pointingdelays"], expected)
 
 
-def test_pointing_delays_moved_to_newest_load_time(
+def test_pointing_delays_published_once_every_tile_matches(
     station_component_manager: SpsStationComponentManager,
     callbacks: MockCallableGroup,
     num_tiles: int,
 ) -> None:
     """
-    Test that every tile's delays are brought to the newest load time.
+    Test that pointing delays are published only when every tile is on one set.
 
-    Tiles read back their delays at different times, so they can be on
-    different delay sets. The firmware applies delay + rate * (t - load_time),
-    so each tile's delays must be moved to the newest load time with its own
-    delay rates. Delay rates must not change. A tile with no readback is NaN.
+    While the tiles move on to a new delay set, some are on the old set and
+    some on the new. Nothing is published until the last tile has the new set.
+    A tile that loses its delays does not hold up the others.
 
     :param station_component_manager: the SPS station component manager
         under test
     :param callbacks: dictionary of driver callbacks.
     :param num_tiles: number of TPMs in the test.
     """
+    assert num_tiles >= 3
     _mark_tiles_established(station_component_manager, num_tiles)
+    old = np.full((48, 32), 1e-9)
+    new = np.full((48, 32), 3e-9)
 
-    def tile_delays(delay: float, rate: float) -> np.ndarray:
-        delays = np.empty((48, 32))
-        delays[:, 0::2] = delay
-        delays[:, 1::2] = rate
-        return delays
+    def report(tile_id: int, delays: np.ndarray, load_time: float) -> None:
+        station_component_manager._on_tile_attribute_change(
+            tile_id,
+            "pointingDelays",
+            delays,
+            tango.AttrQuality.ATTR_VALID,
+            event_timestamp=load_time,
+        )
 
-    old = tile_delays(1e-9, 2e-11)
-    new = tile_delays(3e-9, 4e-11)
-    station_component_manager._on_tile_attribute_change(
-        0, "pointingDelays", old, tango.AttrQuality.ATTR_VALID, event_timestamp=1000.0
-    )
-    station_component_manager._on_tile_attribute_change(
-        1, "pointingDelays", new, tango.AttrQuality.ATTR_VALID, event_timestamp=1005.0
-    )
-    callbacks["component_state"].assert_call(
-        pointingdelaystimestamp=1000.0, pointingdelays=Anything
-    )
+    for tile_id in range(num_tiles):
+        report(tile_id, old, 1000.0)
+    for _ in range(num_tiles):
+        callbacks["component_state"].assert_call(
+            pointingdelaystimestamp=1000.0, pointingdelays=Anything
+        )
+
+    for tile_id in range(num_tiles):
+        report(tile_id, new, 1005.0)
+    # The next publish is the new set, with every tile on it.
     call = callbacks["component_state"].assert_call(
         pointingdelaystimestamp=1005.0, pointingdelays=Anything
     )
-    # Tile 0 is 5 s behind, so its delays move on by five times its rates.
+    expected = _expected_eep_pointing_delays(
+        station_component_manager._antenna_mapping,
+        {tile_id: new for tile_id in range(num_tiles)},
+    )
+    np.testing.assert_array_equal(call["call_kwargs"]["pointingdelays"], expected)
+
+    # The last tile loses its delays, so the others publish without it.
+    station_component_manager._on_tile_attribute_change(
+        num_tiles - 1, "pointingDelays", None, tango.AttrQuality.ATTR_INVALID
+    )
+    for tile_id in range(num_tiles - 1):
+        report(tile_id, old, 1010.0)
+    call = callbacks["component_state"].assert_call(
+        pointingdelaystimestamp=1010.0, pointingdelays=Anything
+    )
     expected = _expected_eep_pointing_delays(
         station_component_manager._antenna_mapping,
         {
-            0: tile_delays(1e-9 + 5 * 2e-11, 2e-11),
-            1: new,
-            **{tile: np.full((48, 32), np.nan) for tile in range(2, num_tiles)},
+            **{tile_id: old for tile_id in range(num_tiles - 1)},
+            num_tiles - 1: np.full((48, 32), np.nan),
         },
     )
-    np.testing.assert_allclose(
-        call["call_kwargs"]["pointingdelays"], expected, rtol=1e-12, atol=0
-    )
+    np.testing.assert_array_equal(call["call_kwargs"]["pointingdelays"], expected)
 
 
 def test_pointing_delays_round_trip_to_eep_order(

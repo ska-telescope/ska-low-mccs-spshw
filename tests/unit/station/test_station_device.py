@@ -3173,11 +3173,11 @@ def test_pointing_delays_timestamp(
     change_event_callbacks: MockTangoEventCallbackGroup,
 ) -> None:
     """
-    Test that pointingDelays carries the newest tile load time as its timestamp.
+    Test that pointingDelays carries the tiles' load time as its timestamp.
 
     Each tile stamps its pointing delays with the time they load at. The
-    station brings every tile's delays to the newest of those times, and
-    publishes them with that time and ATTR_VALID quality.
+    station publishes them once every tile is on the same set, with that
+    time and ATTR_VALID quality.
 
     :param on_station_device: the SPS station Tango device under test.
     :param mock_tile_device_proxies: mock tile proxies that have been configured with
@@ -3209,12 +3209,14 @@ def test_pointing_delays_timestamp(
     event = next_event_at(load_time)
     assert event.attr_value.quality == AttrQuality.ATTR_VALID
 
-    # Tile 0 moves on to the next delay set before the others.
-    mock_tile_device_proxies[0].pointingDelays = (
-        np.zeros((48, 32)),
-        load_time + 5.0,
-        AttrQuality.ATTR_VALID,
-    )
+    # The tiles move on to the next delay set one by one. The station
+    # publishes it once every tile has it.
+    for tile in mock_tile_device_proxies:
+        tile.pointingDelays = (
+            np.ones((48, 32)),
+            load_time + 5.0,
+            AttrQuality.ATTR_VALID,
+        )
     event = next_event_at(load_time + 5.0)
     assert event.attr_value.quality == AttrQuality.ATTR_VALID
     reading = on_station_device.read_attribute("pointingDelays")

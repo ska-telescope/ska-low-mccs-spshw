@@ -1123,12 +1123,8 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         if pointing_delays is not None:
             # The component manager has already put these in EEP antenna order.
             self._hw_pointing_delays = pointing_delays
-            # The time every tile's delays were brought to, or now if no tile
-            # has a load time yet.
-            load_time = state_change.get("pointingdelaystimestamp")
-            self._hw_pointing_delays_timestamp = (
-                time.time() if load_time is None else load_time
-            )
+            # The time every tile's delays load at.
+            self._hw_pointing_delays_timestamp = state_change["pointingdelaystimestamp"]
             for push_event in (self.push_change_event, self.push_archive_event):
                 push_event(
                     "pointingDelays",
@@ -2376,11 +2372,10 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         columns 2*(eep-1) and 2*(eep-1)+1, which hold its delay and delay rate.
         An antenna with no mapping is NaN.
 
-        The readback is the delay table staged in each tile, which tiles read
-        at different times. The firmware applies each delay as
-        delay + delay_rate * (t - load_time), so each tile's delays are brought
-        to the newest load time of any tile. That time is the timestamp, and it
-        may still be in the future. A tile with no readback yet is NaN.
+        The readback is the delay table staged in each tile. It is published
+        once every tile with delays has read back the same set, so all of it
+        loads at one time. That load time is the timestamp, and it may still
+        be in the future. A tile with no readback is NaN.
 
         :return: the last pointing delays received from HW, their timestamp,
             and their quality.

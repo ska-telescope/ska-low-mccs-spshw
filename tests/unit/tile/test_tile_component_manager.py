@@ -2565,15 +2565,18 @@ class TestStaticSimulator:  # pylint: disable=too-many-public-methods
         )
         published.reset_mock()
         tile_component_manager.apply_pointing_delays(start_time)
-        # Applying the delays does not read them back. The poll does.
-        published.assert_not_called()
+        # Applying the delays reads them back at once, and the poll reads the
+        # same pair.
         load_frame = tile_time.frame_from_utc_time(start_time)
-        reading = poll()
-        assert reading is not None
-        delays, timestamp, quality = reading
-        assert delays.shape == (48, 32)
-        assert timestamp == pytest.approx(tile_time.timestamp_from_frame(load_frame))
-        assert quality == tango.AttrQuality.ATTR_VALID
+        published.assert_called_once()
+        for reading in (published.call_args.kwargs["pointing_delays"], poll()):
+            assert reading is not None
+            delays, timestamp, quality = reading
+            assert delays.shape == (48, 32)
+            assert timestamp == pytest.approx(
+                tile_time.timestamp_from_frame(load_frame)
+            )
+            assert quality == tango.AttrQuality.ATTR_VALID
 
         # The FPGAs disagree, so the pair cannot be trusted.
         assert tile_simulator.tpm is not None

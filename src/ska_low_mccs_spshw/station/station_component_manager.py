@@ -1491,39 +1491,6 @@ class SpsStationComponentManager(
 
         return tile_delays
 
-    def _pointing_delays_at_newest_load_time(
-        self: SpsStationComponentManager,
-    ) -> tuple[Optional[float], dict[int, np.ndarray]]:
-        """
-        Bring every tile's pointing delays to the newest load time of any tile.
-
-        Each tile reads back its delays at its own time, so tiles can be on
-        different delay sets. The firmware applies each delay as
-        delay + delay_rate * (t - load_time). So each tile's delays are moved to
-        the newest load time with its own delay rates, and all tiles then
-        describe the same instant. A tile with no load time is NaN.
-
-        :return: the newest load time as a Unix time, or None if no tile has
-            one, and each tile's delays and delay rates at that time.
-        """
-        load_times = [
-            load_time
-            for load_time in self._hw_pointing_delays_load_time.values()
-            if load_time is not None
-        ]
-        newest = max(load_times) if load_times else None
-        delays_at_newest: dict[int, np.ndarray] = {}
-        for tile, delays in self._hw_pointing_delays.items():
-            load_time = self._hw_pointing_delays_load_time.get(tile)
-            if newest is None or load_time is None:
-                delays_at_newest[tile] = np.full_like(delays, np.nan, dtype=float)
-                continue
-            moved = np.array(delays, dtype=float)
-            # Columns alternate delay and delay rate, one pair per antenna.
-            moved[:, 0::2] += moved[:, 1::2] * (newest - load_time)
-            delays_at_newest[tile] = moved
-        return newest, delays_at_newest
-
     def _pointing_delays_to_eep_order(
         self: SpsStationComponentManager,
         tile_delays: dict[int, np.ndarray],
@@ -1956,11 +1923,21 @@ class SpsStationComponentManager(
                     attribute_value, dtype=float
                 )
                 self._hw_pointing_delays_load_time[logical_tile_id] = event_timestamp
-                if self._component_state_callback:
-                    load_time, delays = self._pointing_delays_at_newest_load_time()
+                # Publish only once every tile with delays is on the same set,
+                # so the readback is one set that loads at one time. A tile
+                # that has lost its delays has no load time, so it does not
+                # hold up the others.
+                load_times = {
+                    load_time
+                    for load_time in self._hw_pointing_delays_load_time.values()
+                    if load_time is not None
+                }
+                if len(load_times) == 1 and self._component_state_callback:
                     self._component_state_callback(
-                        pointingdelaystimestamp=load_time,
-                        pointingdelays=self._pointing_delays_to_eep_order(delays),
+                        pointingdelaystimestamp=load_times.pop(),
+                        pointingdelays=self._pointing_delays_to_eep_order(
+                            self._hw_pointing_delays
+                        ),
                     )
             case "adminmode":
                 self._tile_admin_modes[logical_tile_id] = AdminMode(attribute_value)

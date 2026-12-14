@@ -10,6 +10,8 @@ Properties
 
 * **mode** (string): Mode: 1G or 10G. Must be one of: ["1g", "1G", "10g", "10G"].
 
+* **data_type** (['string', 'null']): Data type to configure. Omit or use null for all. Must be one of: ["raw", "raw_synchronised", "channelised", "channelised_continuous", "beam", "antenna_buffer", null].
+
 * **payload_length** (integer): SPEAD payload length for channel data. Minimum: 0.
 
 * **destination_ip** (string, format: ipv4): Destination IP address.

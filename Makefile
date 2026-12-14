@@ -40,7 +40,10 @@ include .make-uv/make/python-uv.mk
 
 K8S_TEST_RUNNER_PYTEST_TARGET ?= tests/functional/
 
-python-lint: mypy
+# python-uv.mk has no pre-format/pre-lint hooks (unlike .make/python.mk),
+# so add the schema docs targets (defined below) as extra prerequisites.
+python-format: python-pre-format
+python-lint: python-pre-lint mypy
 
 .PHONY: python-post-lint
 
@@ -212,12 +215,12 @@ k8s-pre-install-chart: telmodel-deps
 k8s-pre-uninstall-chart: telmodel-deps
 
 python-pre-format:
-	python docs/scripts/document_schemas.py
+	uv run python docs/scripts/document_schemas.py
 
 python-pre-lint:
-	python docs/scripts/document_schemas.py -c
+	uv run python docs/scripts/document_schemas.py -c
 
-.PHONY: docs-pre-build python-post-format python-post-lint k8s-do-test k8s-pre-install-chart k8s-pre-uninstall-chart
+.PHONY: docs-pre-build python-pre-format python-pre-lint python-post-format python-post-lint k8s-do-test k8s-pre-install-chart k8s-pre-uninstall-chart
 
 ########################################################################
 # HELMFILE

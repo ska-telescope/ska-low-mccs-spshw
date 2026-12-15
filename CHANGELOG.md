@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* [THORN-833] Add a user guide page on the SpsStation `healthReport`, and update the subrack driver, tile health, attribute alarm ranges and SpsStation pages to match the code. Regenerate the missing schema pages, and make `make python-lint` and `make python-format` run the schema docs check and generator again. Remove the outdated pointing page and unused PlantUML diagrams.
 * [THORN-831] Fix WREN simulator deployment for testing
 * [THORN-793] Fix attribute converters to handle None
 * [THORN-672] Use unsigned Tango types for MccsTile health counters that could overflow `DevShort` (maximum 32767). The firmware registers behind them are 16-bit or 32-bit unsigned counters.

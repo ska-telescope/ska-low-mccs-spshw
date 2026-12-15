@@ -10,7 +10,6 @@ Feature: Test station
         And the bandpass daq is receiving bandpasses
 
 
-    @xfail
     Scenario: TPMs transition directly from OFF to ON to Synchronised
         Given an SPS deployment against HW
         And the SpsStation is STANDBY

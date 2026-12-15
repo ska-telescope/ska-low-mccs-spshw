@@ -6,6 +6,7 @@
 # Distributed under the terms of the BSD 3-clause new license.
 # See LICENSE for more info.
 """An implementation of a test for raw data from tiles."""
+
 from __future__ import annotations
 
 import json
@@ -14,9 +15,8 @@ from copy import copy
 
 from ska_control_model import ResultCode
 
-from time_utils import str_from_float_epoch_utc_time
-
 from ...tile.tile_data import TileData
+from ...time_utils import str_from_float_epoch_utc_time
 from .base_daq_test import BaseDaqTest
 from .data_handlers import RawDataReceivedHandler
 

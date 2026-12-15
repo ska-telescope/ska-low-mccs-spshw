@@ -21,13 +21,12 @@ from the TPM powers and voltages when the caller asks.
 This module holds no HTTP code and reads no status codes. It works on a
 dictionary of poll values.
 """
+
 from __future__ import annotations
 
 import logging
 import math
 from typing import Any, Optional
-
-from utils import walk
 
 from ..subrack.subrack_attribute_filter import SubrackAttributeFilter
 from ..subrack.subrack_data import SubrackData
@@ -41,6 +40,7 @@ from .constants import (
     DerivedKey,
     ReadKey,
 )
+from .dict_walk import walk
 
 __all__ = ["DerivedValues"]
 
@@ -57,7 +57,7 @@ class DerivedValues:
     lock.
     """
 
-    def __init__(  # pylint: disable=too-many-arguments
+    def __init__(
         self: DerivedValues,
         logger: logging.Logger,
         max_fan_errors: int = 5,

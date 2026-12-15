@@ -1524,21 +1524,26 @@ def test_subrack_device_tpm_attribute_filtering(
             Anything, lookahead=30
         )
 
-    # Make small fluctuations in the voltage and current
-    voltages = np.random.uniform(12.0, 12.1, size=(10, 8))
-    currents = np.random.uniform(0.4, 0.5, size=(10, 8))
+    # Tango drops change events below abs_change (0.1), so lower it.
+    for attribute_name in ("tpmVoltages", "tpmPowers"):
+        config = subrack_device.get_attribute_config(attribute_name)
+        config.events.ch_event.abs_change = "1e-05"
+        subrack_device.set_attribute_config(config)
+
+    # Make small monotonic steps up from the simulator defaults, so that every
+    # filtered value changes and sends an event.
+    rng = np.random.default_rng()
+    voltages = 12.0 + np.cumsum(rng.uniform(0.01, 0.02, size=(10, 8)), axis=0)
+    powers = 4.8 + np.cumsum(rng.uniform(0.01, 0.02, size=(10, 8)), axis=0)
 
     # Loop through the sets of values
     for i in range(voltages.shape[0]):
-        # For each new set of values, set the values in the simulator
+        # Write one attribute at a time and wait for its event, so that each
+        # write adds exactly one sample to its filter.
         subrack_simulator.simulate_attribute("tpm_voltages", voltages[i].tolist())
-        subrack_simulator.simulate_attribute(
-            "tpm_powers", (currents[i] * voltages[i]).tolist()
-        )
-
-        # Then we need ot wait 1 seconds for the values to be polled
-        # We add 2 ticks of 0.1 seconds to ensure this definitely happens
-        time.sleep(1.2)
+        change_event_callbacks["tpmVoltages"].assert_change_event(Anything)
+        subrack_simulator.simulate_attribute("tpm_powers", powers[i].tolist())
+        change_event_callbacks["tpmPowers"].assert_change_event(Anything)
 
         # The max_samples parameter is set to 5. After 5 sets of values updated
         # we can be sure of the filter buffer contents. Otherwise, it may have
@@ -1548,29 +1553,29 @@ def test_subrack_device_tpm_attribute_filtering(
 
         # The last 5 sets of values
         last_5_voltages = voltages[max(0, i - 4) : i + 1]
-        last_5_currents = currents[max(0, i - 4) : i + 1]
+        last_5_powers = powers[max(0, i - 4) : i + 1]
 
         # Get the expected values
         match filter_type:
             case "" | "none":
                 expected_voltages = voltages[i].tolist()
-                expected_currents = currents[i].tolist()
+                expected_powers = powers[i].tolist()
             case "mean":
                 expected_voltages = np.mean(last_5_voltages, axis=0).tolist()
-                expected_currents = np.mean(last_5_currents, axis=0).tolist()
+                expected_powers = np.mean(last_5_powers, axis=0).tolist()
             case "median":
                 expected_voltages = np.median(last_5_voltages, axis=0).tolist()
-                expected_currents = np.median(last_5_currents, axis=0).tolist()
+                expected_powers = np.median(last_5_powers, axis=0).tolist()
             case _:
                 assert False, f"Didn't match filter_type '{filter_type}"
 
         # Now check the values are as we expect given the filtering scheme
         observed_voltages = list(subrack_device.tpmVoltages)
-        observed_currents = list(subrack_device.tpmCurrents)
+        observed_powers = list(subrack_device.tpmPowers)
 
         # Check the values
         assert pytest.approx(observed_voltages) == expected_voltages
-        assert pytest.approx(observed_currents) == expected_currents
+        assert pytest.approx(observed_powers) == expected_powers
 
 
 def test_subrack_device_attribute_filter_type_changed(
@@ -1619,9 +1624,17 @@ def test_subrack_device_attribute_filter_type_changed(
             Anything, lookahead=30
         )
 
-    # Make small fluctuations in the voltage and current
-    voltages = np.random.uniform(12.0, 12.1, size=(10, 8))
-    currents = np.random.uniform(0.4, 0.5, size=(10, 8))
+    # Tango drops change events below abs_change (0.1), so lower it.
+    for attribute_name in ("tpmVoltages", "tpmPowers"):
+        config = subrack_device.get_attribute_config(attribute_name)
+        config.events.ch_event.abs_change = "1e-05"
+        subrack_device.set_attribute_config(config)
+
+    # Make small monotonic steps up from the simulator defaults, so that every
+    # filtered value changes and sends an event.
+    rng = np.random.default_rng()
+    voltages = 12.0 + np.cumsum(rng.uniform(0.01, 0.02, size=(10, 8)), axis=0)
+    powers = 4.8 + np.cumsum(rng.uniform(0.01, 0.02, size=(10, 8)), axis=0)
 
     filter_type_list = ["none", "mean", "median"]
 
@@ -1636,15 +1649,12 @@ def test_subrack_device_attribute_filter_type_changed(
         # Check this has been set
         assert str(filter_type) == subrack_device.attributeFilterType
 
-        # For each new set of values, set the values in the simulator
+        # Write one attribute at a time and wait for its event, so that each
+        # write adds exactly one sample to its filter.
         subrack_simulator.simulate_attribute("tpm_voltages", voltages[i].tolist())
-        subrack_simulator.simulate_attribute(
-            "tpm_powers", (currents[i] * voltages[i]).tolist()
-        )
-
-        # Then we need ot wait 1 seconds for the values to be polled
-        # We add 2 ticks of 0.1 seconds to ensure this definitely happens
-        time.sleep(1.2)
+        change_event_callbacks["tpmVoltages"].assert_change_event(Anything)
+        subrack_simulator.simulate_attribute("tpm_powers", powers[i].tolist())
+        change_event_callbacks["tpmPowers"].assert_change_event(Anything)
 
         # The max_samples parameter is set to 5. After 5 sets of values updated
         # we can be sure of the filter buffer contents. Otherwise, it may have
@@ -1654,26 +1664,26 @@ def test_subrack_device_attribute_filter_type_changed(
 
         # The last 5 sets of values
         last_5_voltages = voltages[max(0, i - 4) : i + 1]
-        last_5_currents = currents[max(0, i - 4) : i + 1]
+        last_5_powers = powers[max(0, i - 4) : i + 1]
 
         # Get the expected values
         match filter_type:
             case "" | "none":
                 expected_voltages = voltages[i].tolist()
-                expected_currents = currents[i].tolist()
+                expected_powers = powers[i].tolist()
             case "mean":
                 expected_voltages = np.mean(last_5_voltages, axis=0).tolist()
-                expected_currents = np.mean(last_5_currents, axis=0).tolist()
+                expected_powers = np.mean(last_5_powers, axis=0).tolist()
             case "median":
                 expected_voltages = np.median(last_5_voltages, axis=0).tolist()
-                expected_currents = np.median(last_5_currents, axis=0).tolist()
+                expected_powers = np.median(last_5_powers, axis=0).tolist()
             case _:
                 assert False, f"Didn't match filter_type '{filter_type}"
 
         # Now check the values are as we expect given the filtering scheme
         observed_voltages = list(subrack_device.tpmVoltages)
-        observed_currents = list(subrack_device.tpmCurrents)
+        observed_powers = list(subrack_device.tpmPowers)
 
         # Check the values
         assert pytest.approx(observed_voltages) == expected_voltages
-        assert pytest.approx(observed_currents) == expected_currents
+        assert pytest.approx(observed_powers) == expected_powers

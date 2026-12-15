@@ -1341,15 +1341,13 @@ class SpsStationComponentManager(
 
         try:
             tmdata = TMData([antenna_mapping_uri])
-        # pylint: disable=broad-except
-        except Exception as e:
+        except Exception as e:  # pylint: disable=broad-except
             self.logger.error(f"Unable to create TMData object, check uri. Error: {e}")
             return
 
         try:
             full_dict = tmdata[antenna_mapping_filepath].get_dict()
-        # pylint: disable=broad-except
-        except Exception as e:
+        except Exception as e:  # pylint: disable=broad-except
             self.logger.error(
                 "Unable to create dictionary from imported TMData,"
                 f"check uploaded TelModel data. Error: {e}"
@@ -1431,12 +1429,12 @@ class SpsStationComponentManager(
                     "Skipping this antenna."
                 )
                 continue
-            tile_delays[tile_logical_id][
-                antenna_config["tpm_x_channel"]
-            ] = antenna_config.get("delay_x", antenna_config["delay"])
-            tile_delays[tile_logical_id][
-                antenna_config["tpm_y_channel"]
-            ] = antenna_config.get("delay_y", antenna_config["delay"])
+            tile_delays[tile_logical_id][antenna_config["tpm_x_channel"]] = (
+                antenna_config.get("delay_x", antenna_config["delay"])
+            )
+            tile_delays[tile_logical_id][antenna_config["tpm_y_channel"]] = (
+                antenna_config.get("delay_y", antenna_config["delay"])
+            )
         for tile_no, tile in enumerate(tile_delays):
             self.logger.debug(f"Delays for tile logcial id {tile_no} = {tile}")
         return [
@@ -1681,9 +1679,9 @@ class SpsStationComponentManager(
             case "isbeamformerrunning":
                 self._is_beamformer_running[logical_tile_id] = None
             case "channeliserrounding":
-                self._channeliser_roundings[
-                    logical_tile_id, :
-                ] = INVALID_CHANNELISER_ROUNDING
+                self._channeliser_roundings[logical_tile_id, :] = (
+                    INVALID_CHANNELISER_ROUNDING
+                )
             case "beamformertable":
                 self._beamformer_table = np.full(
                     (48, 7), INVALID_FINAL_TILE_VALUE, dtype=int
@@ -2366,6 +2364,8 @@ class SpsStationComponentManager(
         if power is not None:
             with self._power_state_lock:
                 self._subrack_power_states[fqdn] = power
+                if self._component_state_callback is not None:
+                    self._component_state_callback(device_name=fqdn, power=power)
                 self._evaluate_power_state()
         # Old health model.
         if health is not None:
@@ -2566,6 +2566,24 @@ class SpsStationComponentManager(
         ):
             return self._calibration_daq_proxy, self._calibration_daq_trl
         return self._lmc_daq_proxy, self._lmc_daq_trl
+
+    def calibration_daq_path(self: SpsStationComponentManager) -> str:
+        """
+        Return the data directory of the DAQ that calibration uses.
+
+        This is the DAQ that ``_get_calibration_daq`` selects. Its Start
+        sets an ADR-55 directory with a new scan ID, so the path is
+        different for each calibration sweep. The directory stays set after
+        the DAQ stops, so a read after the acquisition still gives the path
+        of that sweep.
+
+        :return: the data directory, or an empty string if no DAQ is
+            available.
+        """
+        daq_proxy, _ = self._get_calibration_daq()
+        if daq_proxy is None or daq_proxy._proxy is None:
+            return ""
+        return json.loads(daq_proxy._proxy.getconfiguration())["directory"]
 
     @threadsafe
     def _bandpass_daq_state_changed(
@@ -2852,8 +2870,7 @@ class SpsStationComponentManager(
         ):
             self.logger.debug("Starting on sequence on subracks")
             result_code, message = self._turn_on_subracks(task_abort_event)
-        if result_code != ResultCode.OK:
-            if task_callback:
+            if result_code != ResultCode.OK and task_callback:
                 task_callback(
                     status=TaskStatus.FAILED,
                     result=(result_code, f"Failed to turn on subracks: {message}"),
@@ -3290,7 +3307,7 @@ class SpsStationComponentManager(
         """
         if not all(
             power_state == PowerState.ON
-            for power_state in list(self._tile_power_states.values())
+            for power_state in self._tile_power_states.values()
         ):
             results = {}
             for proxy in self._tile_proxies.values():

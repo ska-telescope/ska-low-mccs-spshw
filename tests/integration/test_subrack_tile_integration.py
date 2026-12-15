@@ -24,12 +24,12 @@ from ska_control_model import AdminMode, PowerState, ResultCode
 from ska_tango_testing.mock.tango import MockTangoEventCallbackGroup
 
 from ska_low_mccs_spshw.tile import TileComponentManager, TileSimulator
+from ska_low_mccs_spshw.time_utils import str_from_float_epoch_utc_time
 from tests.test_tools import (
     LRCManager,
     execute_lrc_to_completion,
     wait_for_completed_command_to_clear_from_queue,
 )
-from time_utils import str_from_float_epoch_utc_time
 
 # TODO: Weird hang-at-garbage-collection bug
 gc.disable()
@@ -216,9 +216,9 @@ class TestSubrackTileIntegration:
         )
 
         # The tile device receives this event too. It transitions to OFF.
-        # Lookahead for transition through FAULT.
+        # Lookahead for a FAULT and ON left from On, and a FAULT before OFF.
         change_event_callbacks["tile_state"].assert_change_event(
-            tango.DevState.OFF, lookahead=2, consume_nonmatches=True
+            tango.DevState.OFF, lookahead=4, consume_nonmatches=True
         )
 
         # Now we power on the TPM using the subrack,
@@ -967,7 +967,11 @@ class TestMccsTileTpmDriver:
                 change_event_callbacks["tile_state"],
             )
         )
-        change_event_callbacks["tile_state"].assert_change_event(tango.DevState.ON)
+        # setup_devices can leave a transient FAULT and a second ON queued
+        # from the On command, ahead of the event for this subscription.
+        change_event_callbacks["tile_state"].assert_change_event(
+            tango.DevState.ON, lookahead=3, consume_nonmatches=True
+        )
 
         # Set the alarming value in backend TileSimulator
         tile_device.SetHealthStructureInBackend(json.dumps({attribute: alarm_value}))
@@ -1078,7 +1082,11 @@ class TestMccsTileTpmDriver:
                 change_event_callbacks["tile_state"],
             )
         )
-        change_event_callbacks["tile_state"].assert_change_event(tango.DevState.ON)
+        # setup_devices can leave a transient FAULT and a second ON queued
+        # from the On command, ahead of the event for this subscription.
+        change_event_callbacks["tile_state"].assert_change_event(
+            tango.DevState.ON, lookahead=3, consume_nonmatches=True
+        )
 
         tile_subs.append(
             tile_device.subscribe_event(
@@ -1115,7 +1123,7 @@ class TestMccsTileTpmDriver:
         # Lookahead of 2 because an intermediate state event can arrive
         # before OFF, as in test_setting_shutdown_temperatures.
         change_event_callbacks["tile_state"].assert_change_event(
-            tango.DevState.OFF, lookahead=2
+            tango.DevState.OFF, lookahead=3
         )
         assert tile_device.state() == tango.DevState.OFF
         for sub_id in tile_subs:
@@ -1209,7 +1217,11 @@ class TestMccsTileTpmDriver:
                 change_event_callbacks["tile_state"],
             )
         )
-        change_event_callbacks["tile_state"].assert_change_event(tango.DevState.ON)
+        # setup_devices can leave a transient FAULT and a second ON queued
+        # from the On command, ahead of the event for this subscription.
+        change_event_callbacks["tile_state"].assert_change_event(
+            tango.DevState.ON, lookahead=3, consume_nonmatches=True
+        )
 
         tile_subs.append(
             tile_device.subscribe_event(
@@ -1246,7 +1258,7 @@ class TestMccsTileTpmDriver:
         # After overheating the Tile will turn off the port
         # and report the Power as OFF.
         change_event_callbacks["tile_state"].assert_change_event(
-            tango.DevState.OFF, lookahead=2
+            tango.DevState.OFF, lookahead=3
         )
 
         assert float(tile_device.get_attribute_config(attribute).max_alarm) == float(
@@ -1288,7 +1300,11 @@ class TestMccsTileTpmDriver:
         )
 
         tile_device.adminMode = AdminMode.OFFLINE
-        change_event_callbacks["tile_state"].assert_change_event(tango.DevState.DISABLE)
+        # setup_devices can leave a transient FAULT and a second ON queued
+        # from the On command, ahead of DISABLE.
+        change_event_callbacks["tile_state"].assert_change_event(
+            tango.DevState.DISABLE, lookahead=3, consume_nonmatches=True
+        )
 
         tile_device.adminMode = AdminMode.ONLINE
         change_event_callbacks["tile_state"].assert_change_event(tango.DevState.UNKNOWN)

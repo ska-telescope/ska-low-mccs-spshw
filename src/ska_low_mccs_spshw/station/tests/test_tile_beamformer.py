@@ -6,6 +6,7 @@
 # Distributed under the terms of the BSD 3-clause new license.
 # See LICENSE for more info.
 """An implementation of a test for the tile beamformer."""
+
 from __future__ import annotations
 
 import itertools
@@ -17,9 +18,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 from ska_low_mccs_common.device_proxy import MccsDeviceProxy
 
-from time_utils import str_from_float_epoch_utc_time
-
 from ...tile.tile_data import TileData
+from ...time_utils import str_from_float_epoch_utc_time
 from .base_daq_test import BaseDaqTest
 from .data_handlers import BeamDataReceivedHandler
 

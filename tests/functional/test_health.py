@@ -700,7 +700,7 @@ def set_tile_subrack_power_thresholds_exceeded(
 
 @when("the Station healthRollupThresholds are adjusted")
 def set_station_health_rollup_thresholds(
-    station_devices: dict[str, tango.DeviceProxy]
+    station_devices: dict[str, tango.DeviceProxy],
 ) -> None:
     """
     Set the health thresholds of the Station.

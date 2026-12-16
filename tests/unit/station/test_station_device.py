@@ -373,9 +373,11 @@ def test_broken_threshold_properties(
     # A real Group makes genuine Tango connections, which don't exist for
     # the mocked tile devices in this harness, so we substitute a fake
     # that fans out to the same registered mocks instead.
-    with pytest.raises(error_raised), unittest.mock.patch.object(
-        tango, "Group", FakeGroup
-    ), harness as context:
+    with (
+        pytest.raises(error_raised),
+        unittest.mock.patch.object(tango, "Group", FakeGroup),
+        harness as context,
+    ):
         context.get_sps_station_device()
 
 

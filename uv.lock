@@ -1514,6 +1514,10 @@ dependencies = [
     { name = "ska-tango-base" },
     { name = "ska-telmodel-client" },
     { name = "snmpsim" },
+    { name = "tabulate" },
+    { name = "types-icalendar" },
+    { name = "types-jsonschema" },
+    { name = "types-pytz" },
     { name = "typing-extensions" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -1595,6 +1599,10 @@ requires-dist = [
     { name = "ska-tango-base", specifier = ">=1.6.1,<2.0.0" },
     { name = "ska-telmodel-client", specifier = ">=1.31.0,<2.0.0" },
     { name = "snmpsim", specifier = ">=1.2.0,<1.2.1" },
+    { name = "tabulate", specifier = ">=0.9.0,<1.0.0" },
+    { name = "types-icalendar", specifier = ">=6.3.1.20250521,<7.0.0" },
+    { name = "types-jsonschema", specifier = ">=4.24.0,<5.0.0" },
+    { name = "types-pytz", specifier = ">=2025.2.0.20250516,<2026.0.0" },
     { name = "typing-extensions", specifier = ">=4.7.1,<5.0.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0,<0.55.0" },
 ]
@@ -1712,9 +1720,9 @@ dependencies = [
     { name = "sphinx" },
     { name = "sphinx-rtd-theme" },
 ]
-sdist = { url = "https://artefact.skao.int/repository/pypi-internal/packages/ska-ser-sphinx-theme/0.2.1/ska_ser_sphinx_theme-0.2.1.tar.gz", hash = "sha256:7a9eb46b00ce5fbc04ac8e7de563d5133ab61cda8717997f4d604767e98d2c4f", size = 0, upload-time = "2026-07-08T14:34:11.016Z" }
+sdist = { url = "https://artefact.skao.int/repository/pypi-internal/packages/ska-ser-sphinx-theme/0.2.1/ska_ser_sphinx_theme-0.2.1.tar.gz", hash = "sha256:7a9eb46b00ce5fbc04ac8e7de563d5133ab61cda8717997f4d604767e98d2c4f", size = 9350, upload-time = "2026-07-08T14:34:11.016Z" }
 wheels = [
-    { url = "https://artefact.skao.int/repository/pypi-internal/packages/ska-ser-sphinx-theme/0.2.1/ska_ser_sphinx_theme-0.2.1-py3-none-any.whl", hash = "sha256:70fd0ab1678b0bad28bb7f9600a0f8d08a072b0d1179771cde06dac2f8992df8", size = 0, upload-time = "2026-07-08T14:34:10.54Z" },
+    { url = "https://artefact.skao.int/repository/pypi-internal/packages/ska-ser-sphinx-theme/0.2.1/ska_ser_sphinx_theme-0.2.1-py3-none-any.whl", hash = "sha256:70fd0ab1678b0bad28bb7f9600a0f8d08a072b0d1179771cde06dac2f8992df8", size = 10450, upload-time = "2026-07-08T14:34:10.54Z" },
 ]
 
 [[package]]
@@ -2014,6 +2022,18 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/6d/99/146fc3d511f23ed10d0aa4c62d0dc64ee84dfaa36b88a24fb87701b4deda/types_icalendar-6.3.2.20260712.tar.gz", hash = "sha256:1ed7f3dc1cbfcf19deeed9995b191aad2af8ae2c6641ccfc87bfa765165420fd", size = 18691, upload-time = "2026-07-12T05:14:17.569Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/4c/4e/6d6d7d80ae264dd66f873f01d743236640f89b1d82962638f9d40d933350/types_icalendar-6.3.2.20260712-py3-none-any.whl", hash = "sha256:f225e7a38496d276e331fd73e3b04d7c2e2090b48cd17f738af9625b47f258d7", size = 23275, upload-time = "2026-07-12T05:14:16.676Z" },
+]
+
+[[package]]
+name = "types-jsonschema"
+version = "4.26.0.20261006"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "referencing" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/29/d2/1f742605f5a6d39f993134885b8de41c98af606871d3ebddaf3e776bd1eb/types_jsonschema-4.26.0.20261006.tar.gz", hash = "sha256:3eb7db61b6819d40addfdaac7173e749071a7d4a9a4394f0c844598ec84b2500", size = 16843, upload-time = "2026-10-06T08:16:07.318Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8b/a0/4f2e3c0dc3d5cad958006f2e0307065cc8fe4fbf0393ff0b69d55ee9bbe5/types_jsonschema-4.26.0.20261006-py3-none-any.whl", hash = "sha256:29301f4e65e3928540cdf5e23ad716e38bb0c0b416a48dada213edd3d70206ec", size = 16113, upload-time = "2026-10-06T08:16:06.355Z" },
 ]
 
 [[package]]

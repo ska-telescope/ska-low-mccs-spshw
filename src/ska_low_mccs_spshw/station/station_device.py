@@ -25,6 +25,7 @@ from typing import Any, Callable, Final, Iterator, Optional, Sequence, cast
 import numpy as np
 import ska_tango_base as stb
 import tango
+from jsonschema import validate
 from numpy import ndarray
 from ska_control_model import (
     AdminMode,
@@ -396,13 +397,18 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         self._health_timestamp = time.time()
 
         try:
-            self._health_pps_delay_thresholds = json.loads(
-                self.HealthPPSDelayThresholds
+            pps_delay_thresholds = json.loads(self.HealthPPSDelayThresholds)
+            validate(
+                instance=pps_delay_thresholds, schema=self.PPSDelayThresholds_SCHEMA
             )
 
+            self._health_pps_delay_thresholds = pps_delay_thresholds
+
+            rollup_thresholds = json.loads(self.HealthRollupThresholds)
+            validate(instance=rollup_thresholds, schema=self.RollupThresholds_SCHEMA)
+
             self._health_rollup_thresholds = {
-                key: tuple(value)
-                for key, value in json.loads(self.HealthRollupThresholds).items()
+                key: tuple(value) for key, value in rollup_thresholds.items()
             }
 
         except Exception as ee:  # pylint: disable=broad-exception-caught
@@ -595,6 +601,20 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         importlib.resources.read_text(
             "ska_low_mccs_spshw.schemas.station",
             "SpsStation_LoadScanId.json",
+        )
+    )
+
+    PPSDelayThresholds_SCHEMA: Final = json.loads(
+        importlib.resources.read_text(
+            "ska_low_mccs_spshw.schemas.station",
+            "SpsStation_PPSDelayThresholds.json",
+        )
+    )
+
+    RollupThresholds_SCHEMA: Final = json.loads(
+        importlib.resources.read_text(
+            "ska_low_mccs_spshw.schemas.station",
+            "SpsStation_RollupThresholds.json",
         )
     )
 
@@ -2081,7 +2101,10 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         return json.dumps(self._health_pps_delay_thresholds)
 
     @healthPPSDelayThresholds.write  # type: ignore[no-redef]
-    def healthPPSDelayThresholds(self: SpsStation, argin: str) -> None:
+    @stb.validators.validate_json_args(schema=PPSDelayThresholds_SCHEMA)
+    def healthPPSDelayThresholds(
+        self: SpsStation, pps_delta_degraded: int, pps_delta_failed: int
+    ) -> None:
         """
         Set the params for health PPS delay threshold values.
 
@@ -2092,7 +2115,8 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
             "pps_delta_failed": 9,
                 int: PPS delay spread in 1.25ns units that triggers failed health.
 
-        :param argin: JSON-string of dictionary of health thresholds
+        :param pps_delta_degraded: Value for delta that results in degraded status.
+        :param pps_delta_failed: Value for delta that results in failed status.
         """
         if not self._use_new_health_model:
             self.logger.warning(
@@ -2102,15 +2126,9 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
                 "new health model is activated. "
                 "To update old health model thresholds use healthModelParams."
             )
-        thresholds = json.loads(argin)
-        for key, threshold in thresholds.items():
-            if key not in self._health_pps_delay_thresholds:
-                self.logger.info(
-                    f"Invalid Key Supplied: {key}. "
-                    f"Allowed keys: {self._health_pps_delay_thresholds.keys()}"
-                )
-                continue
-            self._health_pps_delay_thresholds[key] = threshold
+
+        self._health_pps_delay_thresholds["pps_delta_degraded"] = pps_delta_degraded
+        self._health_pps_delay_thresholds["pps_delta_failed"] = pps_delta_failed
 
         # If old health model is around, update it too.
         if self._health_model is not None:
@@ -2150,7 +2168,10 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         return json.dumps(self._health_rollup_thresholds)
 
     @healthRollupThresholds.write  # type: ignore[no-redef]
-    def healthRollupThresholds(self: SpsStation, argin: str) -> None:
+    @stb.validators.validate_json_args(schema=RollupThresholds_SCHEMA)
+    def healthRollupThresholds(
+        self: SpsStation, tiles: list[int], subracks: list[int], wren: list[int]
+    ) -> None:
         """
         Set the params for health rollup thresholds.
 
@@ -2166,7 +2187,9 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
                                       Number of tiles degraded before health degraded.
 
 
-        :param argin: JSON-string of dictionary of health rollup thresholds
+        :param tiles: Array of 3 ints representing the threshold values.
+        :param subracks: Array of 3 ints representing the threshold values.
+        :param wren: Array of 3 ints representing the threshold values.
         """
         if not self._use_new_health_model:
             self.logger.warning(
@@ -2176,15 +2199,11 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
                 "new health model is activated. "
                 "To update old health model thresholds use healthModelParams."
             )
-        thresholds = json.loads(argin)
-        for key, threshold in thresholds.items():
-            if key not in self._health_rollup_thresholds:
-                self.logger.info(
-                    f"Invalid Key Supplied: {key}. "
-                    f"Allowed keys: {self._health_rollup_thresholds.keys()}"
-                )
-                continue
-            self._health_rollup_thresholds[key] = threshold
+
+        old_health_rollup_thresholds = self._health_rollup_thresholds
+        self._health_rollup_thresholds["tiles"] = tiles
+        self._health_rollup_thresholds["subracks"] = subracks
+        self._health_rollup_thresholds["wren"] = wren
 
         # TODO: Modify rollup classes to allow this.
         # Redefine health thresholds if needed.
@@ -2194,7 +2213,7 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         #     self._health_rollup.define("subracks", self.SubrackFQDNs, threshold)
 
         # If we changed thresholds for subdevices, redefine health rollup.
-        if any(subdevice in thresholds for subdevice in ["tiles", "subracks", "wren"]):
+        if old_health_rollup_thresholds != self._health_rollup_thresholds:
             self.logger.info("Reconfiguring subdevice health thresholds.")
             self._redefine_health_rollup()
 

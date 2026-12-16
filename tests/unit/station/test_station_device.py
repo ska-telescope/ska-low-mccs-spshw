@@ -65,25 +65,37 @@ gc.disable()
 
 TARGET = "ska_low_mccs_common.component.command_proxy.invoke_lrc"
 
-HEALTH_PPS_DELAY_THRESHOLDS_PROPERTY_VALUE = """
+HEALTH_PPS_DELAY_DEGRADED_INITIAL_VALUE = 4
+HEALTH_PPS_DELAY_FAILED_INITIAL_VALUE = 9
+HEALTH_ROLLUP_SUBRACKS_INITIAL_VALUE = [1, 1, 1]
+HEALTH_ROLLUP_TILES_INITIAL_VALUE = [1, 1, 2]
+HEALTH_ROLLUP_WREN_INITIAL_VALUE = [1, 1, 1]
+
+HEALTH_PPS_FORMAT = """
       {
-        "pps_delta_degraded": 4,
-        "pps_delta_failed": 9,
-        "pps_delta_wing": 100,
-        "pps_delta_force": 200
+        "pps_delta_degraded": %s,
+        "pps_delta_failed": %s
       }
     """
 
-HEALTH_ROLLUP_THRESHOLDS_PROPERTY_VALUE = """
+HEALTH_ROLLUP_FORMAT = """
       {
-        "subracks": [1, 1, 1],
-        "tiles": [1, 1, 2],
-        "wren": [1, 1, 1],
-        "fred": [42,42,42],
-        "jim": [53,53,53],
-        "sheila": [8,8,8]
+        "subracks": %s,
+        "tiles": %s,
+        "wren": %s
       }
     """
+
+HEALTH_PPS_DELAY_THRESHOLDS_PROPERTY_VALUE = HEALTH_PPS_FORMAT % (
+    HEALTH_PPS_DELAY_DEGRADED_INITIAL_VALUE,
+    HEALTH_PPS_DELAY_FAILED_INITIAL_VALUE,
+)
+
+HEALTH_ROLLUP_THRESHOLDS_PROPERTY_VALUE = HEALTH_ROLLUP_FORMAT % (
+    HEALTH_ROLLUP_SUBRACKS_INITIAL_VALUE,
+    HEALTH_ROLLUP_TILES_INITIAL_VALUE,
+    HEALTH_ROLLUP_WREN_INITIAL_VALUE,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -2987,28 +2999,13 @@ def test_programing_state_health_rollup(
                 "tile_failed": 0.2,
                 "wren_degraded": 1.0,
                 "wren_failed": 1.0,
-                "pps_delta_degraded": 4,
-                "pps_delta_failed": 9,
-                "pps_delta_wing": 100,
-                "pps_delta_force": 200,
-                "subracks": [1, 1, 1],  # Expect these to be overwritten
-                "tiles": [1, 1, 2],  # Expect these to be overwritten
-                "wren": [1, 1, 1],
-                "fred": [
-                    42,
-                    42,
-                    42,
-                ],  # Dummy test values used in the station device fixture
-                "jim": [
-                    53,
-                    53,
-                    53,
-                ],  # Dummy test values used in the station device fixture
-                "sheila": [
-                    8,
-                    8,
-                    8,
-                ],  # Dummy test values used in the station device fixture
+                "pps_delta_degraded": HEALTH_PPS_DELAY_DEGRADED_INITIAL_VALUE,
+                "pps_delta_failed": HEALTH_PPS_DELAY_FAILED_INITIAL_VALUE,
+                # Expect these to be overwritten
+                "subracks": HEALTH_ROLLUP_SUBRACKS_INITIAL_VALUE,
+                # Expect these to be overwritten
+                "tiles": HEALTH_ROLLUP_TILES_INITIAL_VALUE,
+                "wren": HEALTH_ROLLUP_WREN_INITIAL_VALUE,
             },
             {
                 "subrack_degraded": 0.1,
@@ -3019,21 +3016,6 @@ def test_programing_state_health_rollup(
                 "wren_failed": 0.5,
                 "pps_delta_degraded": 6,
                 "pps_delta_failed": 10,
-                "fred": [
-                    42,
-                    42,
-                    42,
-                ],  # Dummy test values used in the station device fixture
-                "jim": [
-                    53,
-                    53,
-                    53,
-                ],  # Dummy test values used in the station device fixture
-                "sheila": [
-                    8,
-                    8,
-                    8,
-                ],  # Dummy test values used in the station device fixture
             },
             id="Check correct initial values, write new and "
             "verify new values have been written",
@@ -3070,28 +3052,13 @@ def test_healthParams(
                 "tile_failed": 0.2,
                 "wren_degraded": 1.0,
                 "wren_failed": 1.0,
-                "pps_delta_degraded": 4,
-                "pps_delta_failed": 9,
-                "pps_delta_wing": 100,
-                "pps_delta_force": 200,
-                "subracks": [1, 1, 1],  # Expect these to be overwritten
-                "tiles": [1, 1, 2],  # Expect these to be overwritten
-                "wren": [1, 1, 1],
-                "fred": [
-                    42,
-                    42,
-                    42,
-                ],  # Dummy test values used in the station device fixture
-                "jim": [
-                    53,
-                    53,
-                    53,
-                ],  # Dummy test values used in the station device fixture
-                "sheila": [
-                    8,
-                    8,
-                    8,
-                ],  # Dummy test values used in the station device fixture
+                "pps_delta_degraded": HEALTH_PPS_DELAY_DEGRADED_INITIAL_VALUE,
+                "pps_delta_failed": HEALTH_PPS_DELAY_FAILED_INITIAL_VALUE,
+                # Expect these to be overwritten
+                "subracks": HEALTH_ROLLUP_SUBRACKS_INITIAL_VALUE,
+                # Expect these to be overwritten
+                "tiles": HEALTH_ROLLUP_TILES_INITIAL_VALUE,
+                "wren": HEALTH_ROLLUP_WREN_INITIAL_VALUE,
             },
             {
                 "subrack_degraded": 0.1,
@@ -3102,21 +3069,6 @@ def test_healthParams(
                 "wren_failed": 0.5,
                 "pps_delta_degraded": 6,
                 "pps_delta_failed": 10,
-                "fred": [
-                    42,
-                    42,
-                    42,
-                ],  # Dummy test values used in the station device fixture
-                "jim": [
-                    53,
-                    53,
-                    53,
-                ],  # Dummy test values used in the station device fixture
-                "sheila": [
-                    8,
-                    8,
-                    8,
-                ],  # Dummy test values used in the station device fixture
             },
             id="Check correct initial values, write new and "
             "verify new values have been written",
@@ -3142,26 +3094,73 @@ def test_health_params_with_property_override(
     assert station_device.healthModelParams == new_params_json
 
 
-def test_health_pps_threshold_property_set(station_device: SpsStation) -> None:
+@pytest.mark.parametrize(
+    ("input_json", "expected_json"),
+    [
+        pytest.param(None, HEALTH_PPS_DELAY_THRESHOLDS_PROPERTY_VALUE),
+        pytest.param("", None),
+        pytest.param(HEALTH_PPS_FORMAT % ("A", "1"), None),
+        pytest.param(HEALTH_PPS_FORMAT % ("1", ""), None),
+        pytest.param(HEALTH_PPS_FORMAT % ("1", "2"), HEALTH_PPS_FORMAT % ("1", "2")),
+    ],
+)
+def test_health_pps_threshold_property_set(
+    station_device: SpsStation,
+    input_json: str,
+    expected_json: str,
+) -> None:
     """
     Test HealthPPSDelayThresholds property set.
 
     :param station_device: the SPS station Tango device under test.
+    :param input_json: value to set PPS delays threshold to.
+    :param expected_json: value expected after setting threshold.
     """
-    result = station_device.healthPPSDelayThresholds
-    assert result is not None
-    assert json.loads(result) == json.loads(HEALTH_PPS_DELAY_THRESHOLDS_PROPERTY_VALUE)
+    if expected_json is None:
+        with pytest.raises(tango.DevFailed):
+            station_device.healthPPSDelayThresholds = input_json
+    else:
+        if input_json is not None:
+            station_device.healthPPSDelayThresholds = input_json  # type: ignore
+
+        result = station_device.healthPPSDelayThresholds
+        assert result is not None
+        assert json.loads(result) == json.loads(expected_json)
 
 
-def test_health_rollup_threshold_property_set(station_device: SpsStation) -> None:
+@pytest.mark.parametrize(
+    ("input_json", "expected_json"),
+    [
+        pytest.param(None, HEALTH_ROLLUP_THRESHOLDS_PROPERTY_VALUE),
+        pytest.param("", None),
+        pytest.param(HEALTH_ROLLUP_FORMAT % ("A", [3, 2, 1], [4, 5, 6]), None),
+        pytest.param(HEALTH_ROLLUP_FORMAT % ([1, 2, 3], "", [1, 1, 1]), None),
+        pytest.param(
+            HEALTH_ROLLUP_FORMAT % ([1, 2, 3], [4, 5, 6], [7, 8, 9]),
+            HEALTH_ROLLUP_FORMAT % ([1, 2, 3], [4, 5, 6], [7, 8, 9]),
+        ),
+    ],
+)
+def test_health_rollup_threshold_property_set(
+    station_device: SpsStation, input_json: str, expected_json: str
+) -> None:
     """
     Test HealthRollupThresholds property set.
 
     :param station_device: the SPS station Tango device under test.
+    :param input_json: value to set rollup threshold to.
+    :param expected_json: value expected after setting threshold.
     """
-    result = station_device.healthRollupThresholds
-    assert result is not None
-    assert json.loads(result) == json.loads(HEALTH_ROLLUP_THRESHOLDS_PROPERTY_VALUE)
+    if expected_json is None:
+        with pytest.raises(tango.DevFailed):
+            station_device.healthRollupThresholds = input_json
+    else:
+        if input_json is not None:
+            station_device.healthRollupThresholds = input_json  # type: ignore
+
+        result = station_device.healthRollupThresholds
+        assert result is not None
+        assert json.loads(result) == json.loads(expected_json)
 
 
 def test_csp_set_reset(

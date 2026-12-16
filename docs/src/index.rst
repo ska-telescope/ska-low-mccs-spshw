@@ -53,6 +53,12 @@ software for the SKA-Low radio telescope.
 
    Device Interfaces<device-interfaces/index>
 
+.. toctree::
+   :maxdepth: 1
+   :caption: Release notes
+
+   changelog
+
 Indices and tables
 ------------------
 * :ref:`genindex`

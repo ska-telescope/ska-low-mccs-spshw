@@ -4,6 +4,8 @@
     "title": "SpsStation Rollup Thresholds schema",
     "description": "Schema for SpsStation's Rollup Thresholds property",
     "type": "object",
+    "minProperties": 1,
+    "additionalProperties": false,
     "properties": {
         "subracks": {
             "description": "Threshold for subrack rollup health",

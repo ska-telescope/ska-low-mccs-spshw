@@ -2103,7 +2103,9 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
     @healthPPSDelayThresholds.write  # type: ignore[no-redef]
     @stb.validators.validate_json_args(schema=PPSDelayThresholds_SCHEMA)
     def healthPPSDelayThresholds(
-        self: SpsStation, pps_delta_degraded: int, pps_delta_failed: int
+        self: SpsStation,
+        pps_delta_degraded: Optional[int] = None,
+        pps_delta_failed: Optional[int] = None,
     ) -> None:
         """
         Set the params for health PPS delay threshold values.
@@ -2127,8 +2129,11 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
                 "To update old health model thresholds use healthModelParams."
             )
 
-        self._health_pps_delay_thresholds["pps_delta_degraded"] = pps_delta_degraded
-        self._health_pps_delay_thresholds["pps_delta_failed"] = pps_delta_failed
+        if pps_delta_degraded:
+            self._health_pps_delay_thresholds["pps_delta_degraded"] = pps_delta_degraded
+
+        if pps_delta_failed:
+            self._health_pps_delay_thresholds["pps_delta_failed"] = pps_delta_failed
 
         # If old health model is around, update it too.
         if self._health_model is not None:
@@ -2170,7 +2175,10 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
     @healthRollupThresholds.write  # type: ignore[no-redef]
     @stb.validators.validate_json_args(schema=RollupThresholds_SCHEMA)
     def healthRollupThresholds(
-        self: SpsStation, tiles: list[int], subracks: list[int], wren: list[int]
+        self: SpsStation,
+        tiles: Optional[list[int]] = None,
+        subracks: Optional[list[int]] = None,
+        wren: Optional[list[int]] = None,
     ) -> None:
         """
         Set the params for health rollup thresholds.
@@ -2201,9 +2209,14 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
             )
 
         old_health_rollup_thresholds = self._health_rollup_thresholds
-        self._health_rollup_thresholds["tiles"] = tiles
-        self._health_rollup_thresholds["subracks"] = subracks
-        self._health_rollup_thresholds["wren"] = wren
+        if tiles:
+            self._health_rollup_thresholds["tiles"] = tuple(tiles)
+
+        if subracks:
+            self._health_rollup_thresholds["subracks"] = tuple(subracks)
+
+        if wren:
+            self._health_rollup_thresholds["wren"] = tuple(wren)
 
         # TODO: Modify rollup classes to allow this.
         # Redefine health thresholds if needed.

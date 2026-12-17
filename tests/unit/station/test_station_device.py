@@ -78,6 +78,12 @@ HEALTH_PPS_FORMAT = """
       }
     """
 
+HEALTH_PPS_ONE_FORMAT = """
+      {
+        "pps_delta_degraded": %s
+      }
+    """
+
 HEALTH_ROLLUP_FORMAT = """
       {
         "subracks": %s,
@@ -85,6 +91,13 @@ HEALTH_ROLLUP_FORMAT = """
         "wren": %s
       }
     """
+
+HEALTH_ROLLUP_ONE_FORMAT = """
+      {
+        "wren": %s
+      }
+    """
+
 
 HEALTH_PPS_DELAY_THRESHOLDS_PROPERTY_VALUE = HEALTH_PPS_FORMAT % (
     HEALTH_PPS_DELAY_DEGRADED_INITIAL_VALUE,
@@ -3103,6 +3116,7 @@ def test_health_params_with_property_override(
         pytest.param("", None),
         pytest.param(HEALTH_PPS_FORMAT % ("A", "1"), None),
         pytest.param(HEALTH_PPS_FORMAT % ("1", ""), None),
+        pytest.param(HEALTH_PPS_ONE_FORMAT % ("16"), HEALTH_PPS_FORMAT % ("16", "9")),
         pytest.param(HEALTH_PPS_FORMAT % ("1", "2"), HEALTH_PPS_FORMAT % ("1", "2")),
     ],
 )
@@ -3137,6 +3151,10 @@ def test_health_pps_threshold_property_set(
         pytest.param("", None),
         pytest.param(HEALTH_ROLLUP_FORMAT % ("A", [3, 2, 1], [4, 5, 6]), None),
         pytest.param(HEALTH_ROLLUP_FORMAT % ([1, 2, 3], "", [1, 1, 1]), None),
+        pytest.param(
+            HEALTH_ROLLUP_ONE_FORMAT % ([1, 2, 3]),
+            HEALTH_ROLLUP_FORMAT % ([1, 1, 1], [1, 1, 2], [1, 2, 3]),
+        ),
         pytest.param(
             HEALTH_ROLLUP_FORMAT % ([1, 2, 3], [4, 5, 6], [7, 8, 9]),
             HEALTH_ROLLUP_FORMAT % ([1, 2, 3], [4, 5, 6], [7, 8, 9]),

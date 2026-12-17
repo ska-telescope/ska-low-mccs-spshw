@@ -2208,15 +2208,26 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
                 "To update old health model thresholds use healthModelParams."
             )
 
-        old_health_rollup_thresholds = self._health_rollup_thresholds
+        # Don't forget this has to be a copy otherwise it is just another
+        # pointer to the same object!
+        old_health_rollup_thresholds = self._health_rollup_thresholds.copy()
         if tiles:
+            self.logger.info("Setting tiles rollup to: %s", tiles)
             self._health_rollup_thresholds["tiles"] = tuple(tiles)
 
         if subracks:
+            self.logger.info("Setting subrack rollup to: %s", subracks)
             self._health_rollup_thresholds["subracks"] = tuple(subracks)
 
         if wren:
+            self.logger.info("Setting wren rollup to: %s", wren)
             self._health_rollup_thresholds["wren"] = tuple(wren)
+
+        self.logger.info(
+            "Old: %s and new: %s rollup settings",
+            old_health_rollup_thresholds,
+            self._health_rollup_thresholds,
+        )
 
         # TODO: Modify rollup classes to allow this.
         # Redefine health thresholds if needed.

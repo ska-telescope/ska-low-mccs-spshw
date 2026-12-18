@@ -49,6 +49,9 @@ STRESSED_TILE_PROPERTY_DEFAULTS: Final[dict[str, float]] = {
     "PollRate": 0.4,  # seconds
     "DefaultLockTimeout": 0.4,  # seconds
 }
+# Client timeout for a tile Init. A tile Init can take about 3.5 s, which is
+# longer than Tango's default client timeout of 3 s.
+TILE_INIT_TIMEOUT_MS: Final[int] = 10_000
 NOF_CHANNEL_GROUPS = 48
 ADC_CHANNELS: Final[int] = 32  # Number of ADC channels per tile, used in tests.
 ADC_RESOLUTION: Final[float] = 2.5
@@ -164,12 +167,18 @@ def test_station_on_strict(stations_devices_exported: list[tango.DeviceProxy]) -
 )
 def test_lock_contention_not_observed(
     stations_devices_exported: list[tango.DeviceProxy],
+    stressed_tiles: None,
 ) -> None:
     """
     Run a test scenario that stress tests the SpsStation/Tile interface.
 
     :param stations_devices_exported: Fixture containing the ``tango.DeviceProxy``
         for all exported sps devices.
+    :param stressed_tiles: fixture that reconfigures the tiles with a fast
+        poll rate and short lock timeout for the duration of the test, to
+        make lock contention more likely to surface. It is set up before
+        the scenario steps, so the "SpsStation is ON" step checks the
+        station after the tiles are reinitialised.
     """
     for device in stations_devices_exported:
         device.adminmode = AdminMode.ONLINE
@@ -814,8 +823,25 @@ def _stress_beamformer_running_for_channels(
                 break
 
 
+def _init_tile(tile: tango.DeviceProxy) -> None:
+    """
+    Reinitialise a tile, with a client timeout long enough for its Init.
+
+    :param tile: the tile to reinitialise.
+    """
+    timeout = tile.get_timeout_millis()
+    tile.set_timeout_millis(TILE_INIT_TIMEOUT_MS)
+    try:
+        tile.init()
+    finally:
+        tile.set_timeout_millis(timeout)
+
+
 @pytest.fixture(name="stressed_tiles")
 def stressed_tiles_fixture(
+    hw_context: bool,
+    station: tango.DeviceProxy,
+    stations_devices_exported: list[tango.DeviceProxy],
     station_tiles: list[tango.DeviceProxy],
 ) -> Iterator[None]:
     """
@@ -825,6 +851,15 @@ def stressed_tiles_fixture(
     each tile, waits for the expected state transitions, and restores
     the original configuration after the test.
 
+    The scenario requests this fixture, so it runs before the scenario
+    steps. A tile reaches ON before SpsStation processes that change, so
+    the "SpsStation is ON" step must check the station after the tiles
+    are reinitialised.
+
+    :param hw_context: whether the test runs against real hardware.
+    :param station: a proxy to the station under test.
+    :param stations_devices_exported: Fixture containing the
+        ``tango.DeviceProxy`` for all exported sps devices.
     :param station_tiles: A list containing the ``tango.DeviceProxy``
         of the exported tiles. Or Empty list if no devices exported.
 
@@ -833,6 +868,19 @@ def stressed_tiles_fixture(
     :raises RuntimeError: when we fail to restore initial state.
         State left modified by test.
     """
+    if not hw_context:
+        # The scenario skips without hardware.
+        yield
+        return
+
+    # The tiles must be ON before they are reinitialised.
+    ensure_spsstation_state_on(
+        station,
+        MockTangoEventCallbackGroup("device_adminmode", "device_state", timeout=300),
+        stations_devices_exported,
+        station_tiles,
+    )
+
     expected_states_after_init = [
         tango.DevState.DISABLE,
         tango.DevState.INIT,
@@ -873,7 +921,7 @@ def stressed_tiles_fixture(
             )
 
             # Properties are only read at init, so reinitialise to apply them.
-            tile.init()
+            _init_tile(tile)
 
             for state in expected_states_after_init:
                 state_callback.assert_change_event("state", state)
@@ -893,7 +941,7 @@ def stressed_tiles_fixture(
                 unset = [name for name, value in props.items() if not value]
                 if unset:
                     tile.delete_property(unset)
-                tile.init()
+                _init_tile(tile)
 
                 for state in expected_states_after_init:
                     state_callback.assert_change_event("state", state)
@@ -914,7 +962,6 @@ def stress_test_interface(
     station_tiles: list[tango.DeviceProxy],
     excluded_tile_attributes: list[str],
     stress_test_failures: list[str],
-    stressed_tiles: None,
 ) -> None:
     """
     Stress test the SpsStation/Tile interface to check for lock contention.
@@ -931,9 +978,6 @@ def stress_test_interface(
         of the exported tiles. Or Empty list if no devices exported.
     :param excluded_tile_attributes: A list of attributes to not poll.
     :param stress_test_failures: a list to record failure descriptions in.
-    :param stressed_tiles: fixture that reconfigures the tiles with a fast
-        poll rate and short lock timeout for the duration of the test, to
-        make lock contention more likely to surface.
 
     :raises RuntimeError: When unable to join thread in timeout period.
     """

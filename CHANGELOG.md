@@ -1,5 +1,9 @@
 # Version History
 
+## Unreleased
+
+* [THORN-713] Added sphinx-last-updated-by-git and changelog to RtD
+
 ## 20.0.0
 
 * [THORN-494] SpsStation `pointingDelays` is now in EEP antenna order, the same order as the `LoadPointingDelays` argument. It used to be in TPM order. MccsStation can now compare the readback with the delays it sent and convert it to a sky position. Antennas with no mapping are NaN. Each MccsTile `pointingDelays` attribute is still in TPM order.

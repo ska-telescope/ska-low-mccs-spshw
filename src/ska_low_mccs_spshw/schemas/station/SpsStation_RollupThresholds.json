@@ -1,0 +1,44 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://skao.int/SpsStation_RollupThresholds.json",
+    "title": "SpsStation Rollup Thresholds schema",
+    "description": "Schema for SpsStation's Rollup Thresholds property",
+    "type": "object",
+    "minProperties": 1,
+    "additionalProperties": false,
+    "properties": {
+        "subracks": {
+            "description": "Threshold for subrack rollup health",
+            "type": "array",
+            "items":  {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9
+            },
+            "minItems": 3,
+            "maxItems": 3
+        },
+        "tiles": {
+            "description": "Threshold for tiles rollup health",
+            "type": "array",
+            "items":  {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9
+            },
+            "minItems": 3,
+            "maxItems": 3
+        },
+        "wren": {
+            "description": "Threshold for wren rollup health",
+            "type": "array",
+            "items":  {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9
+            },
+            "minItems": 3,
+            "maxItems": 3
+	}
+    }
+}

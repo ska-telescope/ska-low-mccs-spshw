@@ -20,7 +20,7 @@ import time
 import unittest.mock
 from datetime import timezone
 from logging import Logger
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Generator
 from unittest.mock import ANY, MagicMock, call, patch
 
 import numpy as np
@@ -65,6 +65,51 @@ gc.disable()
 
 
 TARGET = "ska_low_mccs_common.component.command_proxy.invoke_lrc"
+
+HEALTH_PPS_DELAY_DEGRADED_INITIAL_VALUE = 4
+HEALTH_PPS_DELAY_FAILED_INITIAL_VALUE = 9
+HEALTH_ROLLUP_SUBRACKS_INITIAL_VALUE = [1, 1, 1]
+HEALTH_ROLLUP_TILES_INITIAL_VALUE = [1, 1, 2]
+HEALTH_ROLLUP_WREN_INITIAL_VALUE = [1, 1, 1]
+
+HEALTH_PPS_FORMAT = """
+      {
+        "pps_delta_degraded": %s,
+        "pps_delta_failed": %s
+      }
+    """
+
+HEALTH_PPS_ONE_FORMAT = """
+      {
+        "pps_delta_degraded": %s
+      }
+    """
+
+HEALTH_ROLLUP_FORMAT = """
+      {
+        "subracks": %s,
+        "tiles": %s,
+        "wren": %s
+      }
+    """
+
+HEALTH_ROLLUP_ONE_FORMAT = """
+      {
+        "wren": %s
+      }
+    """
+
+
+HEALTH_PPS_DELAY_THRESHOLDS_PROPERTY_VALUE = HEALTH_PPS_FORMAT % (
+    HEALTH_PPS_DELAY_DEGRADED_INITIAL_VALUE,
+    HEALTH_PPS_DELAY_FAILED_INITIAL_VALUE,
+)
+
+HEALTH_ROLLUP_THRESHOLDS_PROPERTY_VALUE = HEALTH_ROLLUP_FORMAT % (
+    HEALTH_ROLLUP_SUBRACKS_INITIAL_VALUE,
+    HEALTH_ROLLUP_TILES_INITIAL_VALUE,
+    HEALTH_ROLLUP_WREN_INITIAL_VALUE,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -148,7 +193,7 @@ def test_context_fixture(
     mock_daq_device_proxy: unittest.mock.Mock,
     mock_wren_device_proxy: unittest.mock.Mock,
     patched_sps_station_device_class: type[SpsStation],
-) -> Iterator[SpsTangoTestHarnessContext]:
+) -> Generator[SpsTangoTestHarnessContext]:
     """
     Return a test context in which an SPS station Tango device is running.
 
@@ -186,6 +231,8 @@ def test_context_fixture(
         bandpass_daq_trl=get_bandpass_daq_name(),
         wren_trl="",  # This is a causing intermittent test failure.
         device_class=patched_sps_station_device_class,
+        HealthPPSDelayThresholds=HEALTH_PPS_DELAY_THRESHOLDS_PROPERTY_VALUE,
+        HealthRollupThresholds=HEALTH_ROLLUP_THRESHOLDS_PROPERTY_VALUE,
     )
 
     harness.add_mock_lmc_daq_device(mock_daq_device_proxy)
@@ -263,6 +310,89 @@ def daq_device_fixture(
     :yield: the station Tango device under test.
     """
     yield test_context.get_daq_device()
+
+
+@pytest.mark.parametrize(
+    ("pps_delay_thresholds", "rollup_thresholds", "error_raised"),
+    [
+        pytest.param("{,,}", HEALTH_ROLLUP_THRESHOLDS_PROPERTY_VALUE, RuntimeError),
+        pytest.param("", HEALTH_ROLLUP_THRESHOLDS_PROPERTY_VALUE, tango.DevFailed),
+        pytest.param(None, HEALTH_ROLLUP_THRESHOLDS_PROPERTY_VALUE, tango.DevFailed),
+        pytest.param(HEALTH_PPS_DELAY_THRESHOLDS_PROPERTY_VALUE, "{,,}", RuntimeError),
+        pytest.param(HEALTH_PPS_DELAY_THRESHOLDS_PROPERTY_VALUE, "", tango.DevFailed),
+        pytest.param(HEALTH_PPS_DELAY_THRESHOLDS_PROPERTY_VALUE, None, tango.DevFailed),
+    ],
+)
+def test_broken_threshold_properties(
+    sdn_first_interface: str,
+    sdn_gateway: str,
+    csp_ingest_ip: str,
+    mock_subrack_device_proxy: unittest.mock.Mock,
+    mock_tile_device_proxies: list[unittest.mock.Mock],
+    mock_daq_device_proxy: unittest.mock.Mock,
+    mock_wren_device_proxy: unittest.mock.Mock,
+    patched_sps_station_device_class: type[SpsStation],
+    pps_delay_thresholds: str,
+    rollup_thresholds: str,
+    error_raised: type[BaseException],
+) -> None:
+    """
+    Test a broken threshold values.
+
+    Ensure that an exception is being raised when trying to create a
+    station device with faulty values.
+
+    :param sdn_first_interface: the first interface of the block
+        allocated to this station for science data.
+    :param sdn_gateway: the IP address of the SDN gateway
+    :param csp_ingest_ip: the IP address CSP ingests station beams on.
+    :param mock_subrack_device_proxy: a mock return as a device proxy to
+        the subrack device
+    :param mock_tile_device_proxies: mocks to return as device proxies to the tiles
+        devices
+    :param mock_daq_device_proxy: a fixture returning a mocked MccsDaqReceiver
+        for unittests.
+    :param mock_wren_device_proxy: a fixture returning a mocked WREN device
+        for unittests.
+    :param patched_sps_station_device_class: a subclass of SpsStation
+        that has been patched with extra commands that mock system under
+        control behaviours.
+    :param pps_delay_thresholds: value for the property.
+    :param rollup_thresholds: value for the property.
+    :param error_raised: which exception class will be raised by the test.
+    """
+    harness = SpsTangoTestHarness()
+    harness.add_mock_subrack_device(1, mock_subrack_device_proxy)
+    harness.add_mock_lmc_daq_device(mock_daq_device_proxy)
+    harness.add_mock_bandpass_daq_device(mock_daq_device_proxy)
+
+    for i, mock_tile_device_proxy in enumerate(mock_tile_device_proxies):
+        harness.add_mock_tile_device(i + 1, mock_tile_device_proxy)
+
+    harness.set_sps_station_device(
+        sdn_first_interface,
+        sdn_gateway,
+        subrack_ids=[1],
+        tile_ids=range(1, len(mock_tile_device_proxies) + 1),
+        csp_ingest_ip=csp_ingest_ip,
+        lmc_daq_trl=get_lmc_daq_name(),
+        bandpass_daq_trl=get_bandpass_daq_name(),
+        wren_trl="",  # This is a causing intermittent test failure.
+        device_class=patched_sps_station_device_class,
+        HealthPPSDelayThresholds=pps_delay_thresholds,
+        HealthRollupThresholds=rollup_thresholds,
+    )
+
+    # SpsStationComponentManager builds a real tango.Group over the tiles.
+    # A real Group makes genuine Tango connections, which don't exist for
+    # the mocked tile devices in this harness, so we substitute a fake
+    # that fans out to the same registered mocks instead.
+    with (
+        pytest.raises(error_raised),
+        unittest.mock.patch.object(tango, "Group", FakeGroup),
+        harness as context,
+    ):
+        context.get_sps_station_device()
 
 
 @pytest.mark.parametrize(
@@ -2885,11 +3015,13 @@ def test_programing_state_health_rollup(
                 "tile_failed": 0.2,
                 "wren_degraded": 1.0,
                 "wren_failed": 1.0,
-                "pps_delta_degraded": 4,
-                "pps_delta_failed": 9,
-                "subracks": [1, 1, 1],  # Expect these to be overwritten
-                "tiles": [1, 1, 2],  # Expect these to be overwritten
-                "wren": [1, 1, 1],
+                "pps_delta_degraded": HEALTH_PPS_DELAY_DEGRADED_INITIAL_VALUE,
+                "pps_delta_failed": HEALTH_PPS_DELAY_FAILED_INITIAL_VALUE,
+                # Expect these to be overwritten
+                "subracks": HEALTH_ROLLUP_SUBRACKS_INITIAL_VALUE,
+                # Expect these to be overwritten
+                "tiles": HEALTH_ROLLUP_TILES_INITIAL_VALUE,
+                "wren": HEALTH_ROLLUP_WREN_INITIAL_VALUE,
             },
             {
                 "subrack_degraded": 0.1,
@@ -2923,6 +3055,133 @@ def test_healthParams(
     new_params_json = json.dumps(new_params)
     station_device.healthModelParams = new_params_json  # type: ignore[assignment]
     assert station_device.healthModelParams == new_params_json
+
+
+@pytest.mark.parametrize(
+    ("expected_init_params", "new_params"),
+    [
+        pytest.param(
+            {
+                "subrack_degraded": 0.05,
+                "subrack_failed": 0.2,
+                "tile_degraded": 0.05,
+                "tile_failed": 0.2,
+                "wren_degraded": 1.0,
+                "wren_failed": 1.0,
+                "pps_delta_degraded": HEALTH_PPS_DELAY_DEGRADED_INITIAL_VALUE,
+                "pps_delta_failed": HEALTH_PPS_DELAY_FAILED_INITIAL_VALUE,
+                # Expect these to be overwritten
+                "subracks": HEALTH_ROLLUP_SUBRACKS_INITIAL_VALUE,
+                # Expect these to be overwritten
+                "tiles": HEALTH_ROLLUP_TILES_INITIAL_VALUE,
+                "wren": HEALTH_ROLLUP_WREN_INITIAL_VALUE,
+            },
+            {
+                "subrack_degraded": 0.1,
+                "subrack_failed": 0.3,
+                "tile_degraded": 0.07,
+                "tile_failed": 0.2,
+                "wren_degraded": 0.5,
+                "wren_failed": 0.5,
+                "pps_delta_degraded": 6,
+                "pps_delta_failed": 10,
+            },
+            id="Check correct initial values, write new and "
+            "verify new values have been written",
+        )
+    ],
+)
+def test_health_params_with_property_override(
+    station_device: SpsStation,
+    expected_init_params: dict[str, float],
+    new_params: dict[str, float],
+) -> None:
+    """
+    Test for healthParams attributes.
+
+    :param station_device: the SPS station Tango device under test.
+    :param expected_init_params: the initial values which the health
+        model is expected to have initially
+    :param new_params: the new health rule params to pass to the health model
+    """
+    assert station_device.healthModelParams == json.dumps(expected_init_params)
+    new_params_json = json.dumps(new_params)
+    station_device.healthModelParams = new_params_json  # type: ignore[assignment]
+    assert station_device.healthModelParams == new_params_json
+
+
+@pytest.mark.parametrize(
+    ("input_json", "expected_json"),
+    [
+        pytest.param(None, HEALTH_PPS_DELAY_THRESHOLDS_PROPERTY_VALUE),
+        pytest.param("", None),
+        pytest.param(HEALTH_PPS_FORMAT % ("A", "1"), None),
+        pytest.param(HEALTH_PPS_FORMAT % ("1", ""), None),
+        pytest.param(HEALTH_PPS_ONE_FORMAT % ("16"), HEALTH_PPS_FORMAT % ("16", "9")),
+        pytest.param(HEALTH_PPS_FORMAT % ("1", "2"), HEALTH_PPS_FORMAT % ("1", "2")),
+    ],
+)
+def test_health_pps_threshold_property_set(
+    station_device: SpsStation,
+    input_json: str,
+    expected_json: str,
+) -> None:
+    """
+    Test HealthPPSDelayThresholds property set.
+
+    :param station_device: the SPS station Tango device under test.
+    :param input_json: value to set PPS delays threshold to.
+    :param expected_json: value expected after setting threshold.
+    """
+    if expected_json is None:
+        with pytest.raises(tango.DevFailed):
+            station_device.healthPPSDelayThresholds = input_json
+    else:
+        if input_json is not None:
+            station_device.healthPPSDelayThresholds = input_json  # type: ignore
+
+        result = station_device.healthPPSDelayThresholds
+        assert result is not None
+        assert json.loads(result) == json.loads(expected_json)
+
+
+@pytest.mark.parametrize(
+    ("input_json", "expected_json"),
+    [
+        pytest.param(None, HEALTH_ROLLUP_THRESHOLDS_PROPERTY_VALUE),
+        pytest.param("", None),
+        pytest.param(HEALTH_ROLLUP_FORMAT % ("A", [3, 2, 1], [4, 5, 6]), None),
+        pytest.param(HEALTH_ROLLUP_FORMAT % ([1, 2, 3], "", [1, 1, 1]), None),
+        pytest.param(
+            HEALTH_ROLLUP_ONE_FORMAT % ([1, 2, 3]),
+            HEALTH_ROLLUP_FORMAT % ([1, 1, 1], [1, 1, 2], [1, 2, 3]),
+        ),
+        pytest.param(
+            HEALTH_ROLLUP_FORMAT % ([1, 2, 3], [4, 5, 6], [7, 8, 9]),
+            HEALTH_ROLLUP_FORMAT % ([1, 2, 3], [4, 5, 6], [7, 8, 9]),
+        ),
+    ],
+)
+def test_health_rollup_threshold_property_set(
+    station_device: SpsStation, input_json: str, expected_json: str
+) -> None:
+    """
+    Test HealthRollupThresholds property set.
+
+    :param station_device: the SPS station Tango device under test.
+    :param input_json: value to set rollup threshold to.
+    :param expected_json: value expected after setting threshold.
+    """
+    if expected_json is None:
+        with pytest.raises(tango.DevFailed):
+            station_device.healthRollupThresholds = input_json
+    else:
+        if input_json is not None:
+            station_device.healthRollupThresholds = input_json  # type: ignore
+
+        result = station_device.healthRollupThresholds
+        assert result is not None
+        assert json.loads(result) == json.loads(expected_json)
 
 
 def test_csp_set_reset(

@@ -25,6 +25,7 @@ from typing import Any, Callable, Final, Iterator, Optional, Sequence, cast
 import numpy as np
 import ska_tango_base as stb
 import tango
+from jsonschema import validate
 from numpy import ndarray
 from ska_control_model import (
     AdminMode,
@@ -273,6 +274,28 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
     # Emitted whenever the health may have changed. Its value is unused.
     _health_report_outdated = Signal[None]()
 
+    # JSON value containing the health pps delay thresholds
+    HealthPPSDelayThresholds = device_property(
+        dtype=str,
+        mandatory=True,
+        doc=(
+            "The health PPS delay theshholds are provided as a JSON string where "
+            "keys are `pps_delta_degraded` or `pps_delta_failed` and indicate the "
+            "change in the PPS value that triggers degraded or failed health status."
+        ),
+    )
+
+    # JSON value containing all the health rollup thresholds
+    HealthRollupThresholds = device_property(
+        dtype=str,
+        mandatory=True,
+        doc=(
+            "The health rollup theshholds are provided as a JSON string where "
+            "keys are the devices names and values are an array of "
+            "three elements corresponding to the rollup levels."
+        ),
+    )
+
     # ---------------
     # Initialisation
     # ---------------
@@ -290,9 +313,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         # "attribute-defined-outside-init" etc. We still need to make sure that
         # `init_device` re-initialises any values defined in here.
 
-        super().__init__(*args, **kwargs)
-
-        self._health_state = HealthState.UNKNOWN
         self._health_report: str = ""
         # The reason and remedy of each source that is not OK, where the
         # source gives them: {source: {"reason": ..., "remedy": ...}}.
@@ -305,7 +325,8 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         self._health_model: SpsStationHealthModel
         self._health_rollup: HealthRollup
         self._health_rollup_devices: list[str]
-
+        self._health_rollup_thresholds: dict[str, tuple[int, int, int]]
+        self._health_pps_delay_thresholds: dict[str, int]
         self.component_manager: SpsStationComponentManager
         self._obs_state_model: SpsStationObsStateModel
         self._adc_power: Optional[list[float]] = None
@@ -316,16 +337,22 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         # The time the delays are valid at, and whether every tile is on them.
         self._hw_pointing_delays_timestamp = time.time()
 
+        # Keep this call at the end of __init__ so that everything setup above
+        # doesn't need reinitialing in init_device.  Keep in mind that Tango calls
+        # init_device from within the Device super class.
+        super().__init__(*args, **kwargs)
+
+        # This needs to be after the __init__ otherwise the correct values
+        # won't be setup to allow signalling of changes.
+        # NOTE: This is actually from the ska-tango-base::base::BaseInterface
+        self._health_state = HealthState.UNKNOWN
+
     def init_device(self: SpsStation) -> None:
         """Initialise the device."""
         self._use_new_health_model = True
-        self._health_thresholds: dict[str, Any] = {
-            "pps_delta_degraded": 4,
-            "pps_delta_failed": 9,
-            "subracks": (1, 1, 1),
-            "tiles": (1, 1, 2),
-            "wren": (1, 1, 1),
-        }
+
+        # This needs to be called before any properties are used because the
+        # Tango framework sets properties up in this method.
         super().init_device()
 
         self._is_calibrated = False
@@ -353,22 +380,48 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
             f"\tStartBandpassesInInitialise: {self.StartBandpassesInInitialise}\n"
             f"\tBandpassIntegrationTime: {self.BandpassIntegrationTime}\n"
             f"\tParentTRL: {self.ParentTRL}\n"
+            f"\tHealthPPSDelayThresholds: {self.HealthPPSDelayThresholds}\n"
+            f"\tHealthRollupThresholds: {self.HealthRollupThresholds}\n"
         )
         self.logger.info(
             "\n%s\n%s\n%s", str(self.GetVersionInfo()), version, properties
         )
         self.init_completed()
 
-    # pylint: disable-next=too-many-statements
     def _init_state_model(self: SpsStation) -> None:
         super()._init_state_model()
+
         self._obs_state_model = SpsStationObsStateModel(
             self.logger, self._update_obs_state
         )
-        self._health_state = HealthState.UNKNOWN  # InitCommand.do() does this too late.
         self.set_change_event("healthReport", True, True)
         self.set_archive_event("healthReport", True, True)
         self._health_timestamp = time.time()
+
+        try:
+            pps_delay_thresholds = json.loads(self.HealthPPSDelayThresholds)
+            validate(
+                instance=pps_delay_thresholds, schema=self.PPSDelayThresholds_SCHEMA
+            )
+
+            self._health_pps_delay_thresholds = pps_delay_thresholds
+
+            rollup_thresholds = json.loads(self.HealthRollupThresholds)
+            validate(instance=rollup_thresholds, schema=self.RollupThresholds_SCHEMA)
+
+            self._health_rollup_thresholds = {
+                key: tuple(value) for key, value in rollup_thresholds.items()
+            }
+
+        except Exception as ee:  # pylint: disable=broad-exception-caught
+            self.logger.error(f"Caught exception reading threshold properties:\n {ee}")
+            tango.Except.throw_exception(
+                "Property Parsing Failed",
+                "Failed to parse a property",
+                f"Exception: {ee}",
+                tango.ErrSeverity.PANIC,
+            )
+
         self._health_rollup, self._health_rollup_devices = self._setup_health_rollup()
         self._health_model = SpsStationHealthModel(
             self.SubrackFQDNs,
@@ -377,9 +430,23 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
             self._old_health_changed,
         )
         # Update thresholds so we don't have to define ppsDelta in two places.
-        self._health_model.health_params = (
-            self._health_thresholds | self._health_model.health_params
+        # This combines everything under the health params for the model/rules
+        # TODO: This seems messy and should be refactored in the model/rules
+        # TODO: This is also hacky since we're merging different types
+        self._health_model.health_params = dict[str, Any](
+            self._health_pps_delay_thresholds
+            | self._health_rollup_thresholds
+            | self._health_model.health_params
         )
+
+        self._setup_change_and_archive_events()
+
+        # pylint: disable=attribute-defined-outside-init
+        self._x_bandpass_data: np.ndarray = np.zeros(shape=(256, 512), dtype=float)
+        # pylint: disable=attribute-defined-outside-init
+        self._y_bandpass_data: np.ndarray = np.zeros(shape=(256, 512), dtype=float)
+
+    def _setup_change_and_archive_events(self: SpsStation) -> None:
         self.set_change_event("healthState", True, False)
         self.set_change_event("xPolBandpass", True, False)
         self.set_change_event("yPolBandpass", True, False)
@@ -400,7 +467,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         self.set_change_event("ppsPresentSummary", True, False)
         self.set_change_event("isBeamformerRunning", True, False)
         self.set_change_event("pointingDelays", True, False)
-
         self.set_archive_event("xPolBandpass", False)
         self.set_archive_event("yPolBandpass", False)
         self.set_archive_event("antennaInfo", True, True)
@@ -420,11 +486,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         self.set_archive_event("ppsPresentSummary", False)
         self.set_archive_event("isBeamformerRunning", False)
         self.set_archive_event("pointingDelays", True, True)
-
-        # pylint: disable=attribute-defined-outside-init
-        self._x_bandpass_data: np.ndarray = np.zeros(shape=(256, 512), dtype=float)
-        # pylint: disable=attribute-defined-outside-init
-        self._y_bandpass_data: np.ndarray = np.zeros(shape=(256, 512), dtype=float)
 
     def create_component_manager(
         self: SpsStation,
@@ -545,6 +606,20 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         )
     )
 
+    PPSDelayThresholds_SCHEMA: Final = json.loads(
+        importlib.resources.read_text(
+            "ska_low_mccs_spshw.schemas.station",
+            "SpsStation_PPSDelayThresholds.json",
+        )
+    )
+
+    RollupThresholds_SCHEMA: Final = json.loads(
+        importlib.resources.read_text(
+            "ska_low_mccs_spshw.schemas.station",
+            "SpsStation_RollupThresholds.json",
+        )
+    )
+
     def _setup_health_rollup(
         self: SpsStation,
     ) -> tuple[HealthRollup, list[str]]:
@@ -575,10 +650,10 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         }
         if len(self.SubrackFQDNs) > 0:
             rollup_members.append("subracks")
-            thresholds["subracks"] = self._health_thresholds["subracks"]
+            thresholds["subracks"] = self._health_rollup_thresholds["subracks"]
         if len(self.TileFQDNs) > 0:
             rollup_members.append("tiles")
-            thresholds["tiles"] = self._health_thresholds["tiles"]
+            thresholds["tiles"] = self._health_rollup_thresholds["tiles"]
 
         # Add WREN device to rollup members. For reasons that are unclear to
         # me, but which seems to affect other device properties too, if the
@@ -586,7 +661,7 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         # so let's strip the trl of surrounding white space
         if self.WRENTRL not in ["", " "]:
             rollup_members.append("wren")
-            thresholds["wren"] = self._health_thresholds["wren"]
+            thresholds["wren"] = self._health_rollup_thresholds["wren"]
 
         health_rollup = HealthRollup(
             rollup_members,
@@ -989,6 +1064,7 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
                     Expected np.ndarray, got %s",
                     type(y_bandpass_data),
                 )
+
         # TODO: Refactor this into an extensible health related method.
         pps_delay_spread = state_change.get("ppsDelaySpread")
         if pps_delay_spread is not None:
@@ -996,24 +1072,26 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
             self.push_archive_event("ppsDelaySpread", pps_delay_spread)
             self._health_model.update_state(pps_delay_spread=pps_delay_spread)
             # Check if pps_delay_spread is beyond thresholds, update health.
-            pps_degraded = self._health_thresholds["pps_delta_degraded"]
-            pps_failed = self._health_thresholds["pps_delta_failed"]
-            if pps_delay_spread > pps_failed:
-                pps_health = HealthState.FAILED
-            elif pps_delay_spread >= pps_degraded:
-                pps_health = HealthState.DEGRADED
+            pps_degraded_threshold = self._health_pps_delay_thresholds[
+                "pps_delta_degraded"
+            ]
+            pps_failed_threshold = self._health_pps_delay_thresholds["pps_delta_failed"]
+            if pps_delay_spread > pps_failed_threshold:
+                pps_health_state = HealthState.FAILED
+            elif pps_delay_spread >= pps_degraded_threshold:
+                pps_health_state = HealthState.DEGRADED
             else:
-                pps_health = HealthState.OK
+                pps_health_state = HealthState.OK
             pps_details = {
                 "reason": HealthDetailText.PPS_REASON.format(
                     spread=pps_delay_spread,
-                    degraded=pps_degraded,
-                    failed=pps_failed,
+                    degraded=pps_degraded_threshold,
+                    failed=pps_failed_threshold,
                     delays=state_change.get("synchronisedPpsDelays"),
                 ),
                 "remedy": HealthDetailText.PPS_REMEDY.value,
             }
-            self._rollup_health_changed("self", pps_health, pps_details)
+            self._rollup_health_changed("self", pps_health_state, pps_details)
 
         if "beamformerDaisyChainValid" in state_change:
             # None means the chain can no longer be verified (e.g. a tile's
@@ -1994,12 +2072,12 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
     @attribute(
         dtype="DevString",
         format="%s",
-        label="Health Thresholds (New health model)",
-        doc="Get the current health thresholds in use. (New health model.)",
+        label="Health PPS Delay Thresholds (New health model)",
+        doc="Get the current health PPS delay thresholds in use. (New health model.)",
     )
-    def healthThresholds(self: SpsStation) -> str:
+    def healthPPSDelayThresholds(self: SpsStation) -> str:
         """
-        Get the health params from the health model.
+        Get the health PPS delay threshold params from the health model.
 
         Default health thresholds:
 
@@ -2007,14 +2085,6 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
                 int: PPS delay spread in 1.25ns units that triggers degraded health.
             "pps_delta_failed": 9,
                 int: PPS delay spread in 1.25ns units that triggers failed health.
-            "subracks": (f2f, d2f, d2d),
-                tuple(int, int, int): Number of subracks failed before health failed,
-                                      Number of subracks degraded before health failed,
-                                      Number of subracks degraded before health degraded
-            "tiles": (f2f, d2f, d2d),
-                tuple(int, int, int): Number of tiles failed before health failed,
-                                      Number of tiles degraded before health failed,
-                                      Number of tiles degraded before health degraded.
 
         :return: the health params
         """
@@ -2024,19 +2094,93 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
                 "Old health model is in use. "
                 "To see old health model thresholds use healthModelParams."
             )
-        return json.dumps(self._health_thresholds)
+        return json.dumps(self._health_pps_delay_thresholds)
 
-    @healthThresholds.write  # type: ignore[no-redef]
-    def healthThresholds(self: SpsStation, argin: str) -> None:
+    @healthPPSDelayThresholds.write  # type: ignore[no-redef]
+    @stb.validators.validate_json_args(schema=PPSDelayThresholds_SCHEMA)
+    def healthPPSDelayThresholds(
+        self: SpsStation,
+        pps_delta_degraded: Optional[int] = None,
+        pps_delta_failed: Optional[int] = None,
+    ) -> None:
         """
-        Set the params for health transition rules.
+        Set the params for health PPS delay threshold values.
 
-        Default health thresholds:
+        Default health pps delay thresholds:
 
             "pps_delta_degraded": 4,
                 int: PPS delay spread in 1.25ns units that triggers degraded health.
             "pps_delta_failed": 9,
                 int: PPS delay spread in 1.25ns units that triggers failed health.
+
+        :param pps_delta_degraded: Value for delta that results in degraded status.
+        :param pps_delta_failed: Value for delta that results in failed status.
+        """
+        if not self._use_new_health_model:
+            self.logger.warning(
+                "Old health model is in use. "
+                "These thresholds are for the new health model. "
+                "Thresholds will be updated but will not be used unless the "
+                "new health model is activated. "
+                "To update old health model thresholds use healthModelParams."
+            )
+
+        if pps_delta_degraded:
+            self._health_pps_delay_thresholds["pps_delta_degraded"] = pps_delta_degraded
+
+        if pps_delta_failed:
+            self._health_pps_delay_thresholds["pps_delta_failed"] = pps_delta_failed
+
+        # If old health model is around, update it too.
+        if self._health_model is not None:
+            self._health_model.health_params = (
+                self._health_model.health_params | self._health_pps_delay_thresholds
+            )
+
+    @attribute(
+        dtype="DevString",
+        format="%s",
+        label="Health Rollup Thresholds (New health model)",
+        doc="Get the current health rollup thresholds in use. (New health model.)",
+    )
+    def healthRollupThresholds(self: SpsStation) -> str:
+        """
+        Get the health rollup params from the health model.
+
+        Default health rollup thresholds:
+
+            "subracks": (f2f, d2f, d2d),
+                tuple(int, int, int): Number of subracks failed before health failed,
+                                      Number of subracks degraded before health failed,
+                                      Number of subracks degraded before health degraded
+            "tiles": (f2f, d2f, d2d),
+                tuple(int, int, int): Number of tiles failed before health failed,
+                                      Number of tiles degraded before health failed,
+                                      Number of tiles degraded before health degraded.
+
+        :return: the health rollup params
+        """
+        if not self._use_new_health_model:
+            self.logger.warning(
+                "These are thresholds used by the new health model. "
+                "Old health model is in use. "
+                "To see old health model thresholds use healthModelParams."
+            )
+        return json.dumps(self._health_rollup_thresholds)
+
+    @healthRollupThresholds.write  # type: ignore[no-redef]
+    @stb.validators.validate_json_args(schema=RollupThresholds_SCHEMA)
+    def healthRollupThresholds(
+        self: SpsStation,
+        tiles: Optional[list[int]] = None,
+        subracks: Optional[list[int]] = None,
+        wren: Optional[list[int]] = None,
+    ) -> None:
+        """
+        Set the params for health rollup thresholds.
+
+        Default health thresholds:
+
             "subracks": (f2f, d2f, d2d),
                 tuple(int, int, int): Number of subracks failed before health failed,
                                       Number of subracks degraded before health failed,
@@ -2047,7 +2191,9 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
                                       Number of tiles degraded before health degraded.
 
 
-        :param argin: JSON-string of dictionary of health thresholds
+        :param tiles: Array of 3 ints representing the threshold values.
+        :param subracks: Array of 3 ints representing the threshold values.
+        :param wren: Array of 3 ints representing the threshold values.
         """
         if not self._use_new_health_model:
             self.logger.warning(
@@ -2057,30 +2203,47 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
                 "new health model is activated. "
                 "To update old health model thresholds use healthModelParams."
             )
-        thresholds = json.loads(argin)
-        for key, threshold in thresholds.items():
-            if key not in self._health_thresholds:
-                self.logger.info(
-                    f"Invalid Key Supplied: {key}. "
-                    f"Allowed keys: {self._health_thresholds.keys()}"
-                )
-                continue
-            self._health_thresholds[key] = threshold
 
-            # TODO: Modify rollup classes to allow this.
-            # Redefine health thresholds if needed.
-            # if key == "tiles":
-            #     self._health_rollup.define("tiles", self.TileFQDNs, threshold)
-            # if key == "subracks":
-            #     self._health_rollup.define("subracks", self.SubrackFQDNs, threshold)
+        # Don't forget this has to be a copy otherwise it is just another
+        # pointer to the same object!
+        old_health_rollup_thresholds = self._health_rollup_thresholds.copy()
+        if tiles:
+            self.logger.info("Setting tiles rollup to: %s", tiles)
+            self._health_rollup_thresholds["tiles"] = tuple(tiles)
+
+        if subracks:
+            self.logger.info("Setting subrack rollup to: %s", subracks)
+            self._health_rollup_thresholds["subracks"] = tuple(subracks)
+
+        if wren:
+            self.logger.info("Setting wren rollup to: %s", wren)
+            self._health_rollup_thresholds["wren"] = tuple(wren)
+
+        self.logger.info(
+            "Old: %s and new: %s rollup settings",
+            old_health_rollup_thresholds,
+            self._health_rollup_thresholds,
+        )
+
+        # TODO: Modify rollup classes to allow this.
+        # Redefine health thresholds if needed.
+        # if key == "tiles":
+        #     self._health_rollup.define("tiles", self.TileFQDNs, threshold)
+        # if key == "subracks":
+        #     self._health_rollup.define("subracks", self.SubrackFQDNs, threshold)
+
         # If we changed thresholds for subdevices, redefine health rollup.
-        if any(subdevice in thresholds for subdevice in ["tiles", "subracks", "wren"]):
+        if old_health_rollup_thresholds != self._health_rollup_thresholds:
             self.logger.info("Reconfiguring subdevice health thresholds.")
             self._redefine_health_rollup()
+
         # If old health model is around, update it too.
         if self._health_model is not None:
             self._health_model.health_params = (
-                self._health_model.health_params | self._health_thresholds
+                # TODO: Squishing all the thresholds into one parameter in the model
+                # TODO: seems messy and could do with refactoring/removing
+                self._health_model.health_params
+                | self._health_rollup_thresholds
             )
 
     @attribute(
@@ -2101,7 +2264,8 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
             self.logger.warning(
                 "These are the thresholds for the old health model. "
                 "New health model is currently in use. "
-                "To see new health model thresholds use healthThresholds."
+                "To see new health model thresholds use"
+                "healthRollupThresholds and healthPPSDelayThresholds."
             )
         return json.dumps(self._health_model.health_params)
 
@@ -2121,7 +2285,8 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
                 "These thresholds are for the old health model."
                 "Thresholds will be updated but will not "
                 "be used unless the old health model is activated. "
-                "To update new health model thresholds use healthThresholds."
+                "To update new health model thresholds use"
+                "healthRollupThresholds and healthPPSDelayThresholds"
             )
         self._health_model.health_params = json.loads(argin)
         self._health_model.update_health()

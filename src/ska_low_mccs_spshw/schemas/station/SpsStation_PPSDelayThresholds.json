@@ -1,0 +1,23 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://skao.int/SpsStation_RollupThresholds.json",
+    "title": "SpsStation PPS Delay Thresholds schema",
+    "description": "Schema for SpsStation's PPS Delay Thresholds property",
+    "type": "object",
+    "minProperties": 1,
+    "additionalProperties": false,
+    "properties": {
+        "pps_delta_degraded": {
+            "description": "Threshold PPS delay to trigger degraded status",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+        },
+        "pps_delta_failed": {
+            "description": "Threshold PPS delay to trigger failed status",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+        }
+    }
+}

@@ -32,7 +32,7 @@ dependencies = [
 ]
 
 name = "ska-low-mccs-spshw"
-version ="19.0.0"
+version ="20.0.0"
 description = "The Monitoring, Control and Calibration Subsystem (MCCS SPSHW) of the SKA Low telescope"
 license = "BSD-3-Clause"
 authors = [{name = "MCCS team"}]

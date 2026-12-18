@@ -1,6 +1,6 @@
 # Version History
 
-## Unreleased
+## 20.0.0
 
 * [THORN-494] SpsStation `pointingDelays` is now in EEP antenna order, the same order as the `LoadPointingDelays` argument. It used to be in TPM order. MccsStation can now compare the readback with the delays it sent and convert it to a sky position. Antennas with no mapping are NaN. Each MccsTile `pointingDelays` attribute is still in TPM order.
 * [THORN-494] The MccsTile and SpsStation `pointingDelays` timestamp is now the time the firmware loads those delays, which may still be in the future. MccsTile reads the firmware `beamf_fd.load_time` register before and after the delay table, and only publishes the delays when both reads agree and the delays have been applied. Otherwise the attribute keeps its last value. MccsTile reads its pointing delays back after each `ApplyPointingDelays` and once per poll cycle, so each tile publishes every delay set it applies, at any pointing update rate. SpsStation publishes `pointingDelays` once every tile with delays has read back the same set, with that load time, so it publishes at most once per delay set. This needs ska-low-mccs-common with timestamped change event callbacks.

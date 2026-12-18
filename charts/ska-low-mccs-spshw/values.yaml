@@ -446,6 +446,16 @@ ska-tango-devices:
       powerSupplyPowers->min_warning: "Not specified"
       powerSupplyPowers->min_alarm: "Not specified"
 
+      powerSupplyPowerTotal->max_alarm: 2400
+      powerSupplyPowerTotal->max_warning: 1200
+      powerSupplyPowerTotal->min_warning: "Not specified"
+      powerSupplyPowerTotal->min_alarm: "Not specified"
+
+      powerSupplyCurrentTotal->max_alarm: 200
+      powerSupplyCurrentTotal->max_warning: 100
+      powerSupplyCurrentTotal->min_warning: "Not specified"
+      powerSupplyCurrentTotal->min_alarm: "Not specified"
+
       powerSupplyVoltages->max_alarm: 12.6
       powerSupplyVoltages->max_warning: 12.24
       powerSupplyVoltages->min_warning: 11.76

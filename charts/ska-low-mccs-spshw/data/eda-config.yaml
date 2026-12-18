@@ -216,6 +216,12 @@ configuration:
       powerSupplyPowers:
         code_push_event: true
         archive_period: 0
+      powerSupplyPowerTotal:
+        code_push_event: true
+        archive_period: 0
+      powerSupplyCurrentTotal:
+        code_push_event: true
+        archive_period: 0
       powerSupplyVoltages:
         code_push_event: true
         archive_period: 0

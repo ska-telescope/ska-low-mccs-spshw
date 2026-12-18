@@ -113,6 +113,8 @@ def change_event_callbacks_fixture() -> MockTangoEventCallbackGroup:
         "psu1VoltageOut",
         "psu2VoltageOut",
         "psuDeadCount",
+        "powerSupplyPowerTotal",
+        "powerSupplyCurrentTotal",
         timeout=30.0,
         assert_no_error=False,
     )
@@ -1389,6 +1391,132 @@ def test_psu_dead_count_health_transitions(
     change_event_callbacks["psuDeadCount"].assert_change_event(0)
     change_event_callbacks["healthState"].assert_change_event(HealthState.OK)
     assert subrack_device.state() == DevState.ON
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        (None, None),
+        ([], None),
+        ([None, None], None),
+        ([np.nan, np.nan], None),
+        ([600.0, np.nan], 600.0),
+        ([600.0, None], 600.0),
+        ([600.0, 700.5], 1300.5),
+    ],
+)
+def test_sum_psu_values(
+    values: list[float | None] | None, expected: float | None
+) -> None:
+    """
+    Test that the PSU totals ignore PSUs that did not report.
+
+    :param values: the per-PSU values.
+    :param expected: the expected total.
+    """
+    assert MccsSubrack._sum_psu_values(values) == expected
+
+
+def test_psu_totals_health_transitions(
+    subrack_device: MccsSubrack,
+    subrack_simulator: SubrackSimulator,
+    change_event_callbacks: MockTangoEventCallbackGroup,
+    change_alarms: Callable[..., None],
+) -> None:
+    """
+    Test that the PSU power and current totals drive attribute-based health.
+
+    The load split between PSUs varies, so the limits are on the totals.
+
+    :param subrack_device: the subrack Tango device under test.
+    :param subrack_simulator: Simulator for the backend subrack.
+    :param change_event_callbacks: dictionary of Tango change event
+        callbacks with asynchrony support.
+    :param change_alarms: changes alarm thresholds, and changes them back
+        after the test.
+    """
+    assert subrack_device.adminMode == AdminMode.OFFLINE
+
+    subrack_device.subscribe_event(
+        "state",
+        EventType.CHANGE_EVENT,
+        change_event_callbacks["state"],
+    )
+    change_event_callbacks["state"].assert_change_event(DevState.DISABLE)
+
+    subrack_device.subscribe_event(
+        "healthState",
+        EventType.CHANGE_EVENT,
+        change_event_callbacks["healthState"],
+    )
+    change_event_callbacks["healthState"].assert_change_event(
+        HealthState.UNKNOWN, lookahead=5, consume_nonmatches=True
+    )
+
+    for attribute_name in ["powerSupplyPowerTotal", "powerSupplyCurrentTotal"]:
+        subrack_device.subscribe_event(
+            attribute_name,
+            EventType.CHANGE_EVENT,
+            change_event_callbacks[attribute_name],
+        )
+        change_event_callbacks[attribute_name].assert_change_event(None)
+
+    subrack_device.adminMode = AdminMode.ONLINE  # type: ignore[assignment]
+    # Simulator defaults: currents [4.2, 5.8] A at [12.0, 12.1] V.
+    change_event_callbacks["powerSupplyPowerTotal"].assert_change_event(
+        pytest.approx(4.2 * 12.0 + 5.8 * 12.1), lookahead=5, consume_nonmatches=True
+    )
+    change_event_callbacks["powerSupplyCurrentTotal"].assert_change_event(
+        pytest.approx(10.0), lookahead=5, consume_nonmatches=True
+    )
+    change_event_callbacks["state"].assert_change_event(DevState.UNKNOWN)
+    change_event_callbacks["state"].assert_change_event(DevState.ON)
+    change_event_callbacks["healthState"].assert_change_event(
+        HealthState.OK, lookahead=2, consume_nonmatches=True
+    )
+
+    # The chart gives these limits in a deployment.
+    change_alarms(
+        subrack_device, "powerSupplyPowerTotal", max_warning="1200", max_alarm="2400"
+    )
+    change_alarms(
+        subrack_device, "powerSupplyCurrentTotal", max_warning="100", max_alarm="200"
+    )
+
+    def _qualities() -> tuple[tango.AttrQuality, tango.AttrQuality]:
+        return (
+            subrack_device.read_attribute("powerSupplyPowerTotal").quality,
+            subrack_device.read_attribute("powerSupplyCurrentTotal").quality,
+        )
+
+    # Neither PSU is over its own rating, but the totals (1446 W, 120 A)
+    # are over the warning limits.
+    subrack_simulator._set_attribute("power_supply_currents", [60.0, 60.0], _force=True)
+    change_event_callbacks["healthState"].assert_change_event(HealthState.DEGRADED)
+    assert wait_for_condition(
+        lambda: _qualities()
+        == (tango.AttrQuality.ATTR_WARNING, tango.AttrQuality.ATTR_WARNING),
+        timeout=10,
+    ), _qualities()
+
+    # Totals of 2651 W and 220 A are over the alarm limits.
+    subrack_simulator._set_attribute(
+        "power_supply_currents", [110.0, 110.0], _force=True
+    )
+    change_event_callbacks["healthState"].assert_change_event(HealthState.FAILED)
+    assert wait_for_condition(
+        lambda: _qualities()
+        == (tango.AttrQuality.ATTR_ALARM, tango.AttrQuality.ATTR_ALARM),
+        timeout=10,
+    ), _qualities()
+
+    subrack_simulator._set_attribute("power_supply_currents", [4.2, 5.8], _force=True)
+    change_event_callbacks["healthState"].assert_change_event(HealthState.OK)
+    assert wait_for_condition(
+        lambda: _qualities()
+        == (tango.AttrQuality.ATTR_VALID, tango.AttrQuality.ATTR_VALID),
+        timeout=10,
+    ), _qualities()
 
 
 def test_tpm_voltages_none_replaced_with_zero_when_tpm_powered_off(

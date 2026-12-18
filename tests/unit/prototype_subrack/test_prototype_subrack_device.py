@@ -122,6 +122,9 @@ POLLED: list[tuple[str, str, Any]] = [
     # Agree with power_supply_powers, over a maximum of 1200 W.
     ("psu1Load", "psu1_load", 0.045),
     ("psu2Load", "psu2_load", 0.055),
+    # Agree with power_supply_powers and power_supply_currents.
+    ("powerSupplyPowerTotal", "power_supply_power_total", 120.0),
+    ("powerSupplyCurrentTotal", "power_supply_current_total", 10.0),
 ]
 
 # The TPM on off flags from a poll, and the power state each bay should report.

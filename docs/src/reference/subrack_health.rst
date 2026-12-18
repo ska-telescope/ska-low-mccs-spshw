@@ -74,6 +74,24 @@ in that dictionary, ``MccsSubrack`` records the path in
    "``psu1VoltageOut``", "``psus -> voltage_out -> PSU1``"
    "``psu2VoltageOut``", "``psus -> voltage_out -> PSU2``"
 
+PSU redundancy and derived total attributes
+-------------------------------------------
+
+There are two PSUs in the subrack, and the subrack can operate with only one PSU.
+
+Each PSU has its own ``min_alarm``/``max_alarm``/``min_warning``/``max_warning`` thresholds,
+however, having broad limits on each PSU individually to allow for slight variations in load split between the two PSUs is not
+sufficient to determine whether we are in a safe-redundant situation or one that would immediately fail upon loss of one PSU.
+
+To address this, ``MccsSubrack`` derives two additional attributes, ``powerSupplyPowerTotal`` and
+``powerSupplyCurrentTotal``, which are the sums of the two PSUs' outputs. 
+Allowing early intervention or identification.
+
+This information together with the ``powerSupplyPowerGood``, ``powerSupplyIoutFaults`` and ``powerSupplyIoutOcFaults`` attributes,
+available in the prototype subrack, give a better picture of the health of the subrack and its PSU redundancy.
+
+These ``powerSupplyCurrentTotal`` and ``powerSupplyPowerTotal`` are rolled into the health of the subrack.
+
 The remaining healthful attributes (backplane/board temperatures, board
 current, fan speeds, TPM currents/voltages/powers and so on) are not nested
 and so need no traversal path - they are read directly off the

@@ -90,6 +90,11 @@ class MccsSubrack(MccsBaseDevice[SubrackComponentManager]):
     psu1_voltage_out_signal: AttrSignal[float] = AttrSignal[float]()
     psu2_voltage_out_signal: AttrSignal[float] = AttrSignal[float]()
     psu_dead_count_signal: AttrSignal[int] = AttrSignal[int]()
+    # Totals across all PSUs. The sums show whether one PSU could carry the
+    # whole load, which per-PSU limits cannot, because the load split between
+    # the PSUs varies.
+    power_supply_power_total_signal: AttrSignal[float] = AttrSignal[float]()
+    power_supply_current_total_signal: AttrSignal[float] = AttrSignal[float]()
 
     # Maps each signal-backed internalVoltages attribute name to its signal name.
     _HEALTH_SIGNAL_MAP: dict[str, str] = {
@@ -116,6 +121,8 @@ class MccsSubrack(MccsBaseDevice[SubrackComponentManager]):
         "psu1VoltageOut": "psu1_voltage_out_signal",
         "psu2VoltageOut": "psu2_voltage_out_signal",
         "psuDeadCount": "psu_dead_count_signal",
+        "powerSupplyPowerTotal": "power_supply_power_total_signal",
+        "powerSupplyCurrentTotal": "power_supply_current_total_signal",
     }
 
     # A map from the component manager argument to the name of the Tango attribute.
@@ -365,6 +372,8 @@ class MccsSubrack(MccsBaseDevice[SubrackComponentManager]):
                 self._ATTRIBUTE_MAP.values()
             )
             healthful_attrs.add("psuDeadCount")
+            healthful_attrs.add("powerSupplyPowerTotal")
+            healthful_attrs.add("powerSupplyCurrentTotal")
             healthful_attrs = healthful_attrs - {
                 "boardCurrent",
                 "cpldPllLocked",
@@ -1659,6 +1668,26 @@ class MccsSubrack(MccsBaseDevice[SubrackComponentManager]):
         ),
     )
 
+    powerSupplyPowerTotal = attribute_from_signal(  # noqa: N815
+        power_supply_power_total_signal,
+        dtype="DevDouble",
+        abs_change=0.1,
+        archive_abs_change=0.1,
+        label="Power Supply Power Total",
+        unit="Watt",
+        doc="Sum of the output powers of all power supplies.",
+    )
+
+    powerSupplyCurrentTotal = attribute_from_signal(  # noqa: N815
+        power_supply_current_total_signal,
+        dtype="DevDouble",
+        abs_change=0.1,
+        archive_abs_change=0.1,
+        label="Power Supply Current Total",
+        unit="Ampere",
+        doc="Sum of the output currents of all power supplies.",
+    )
+
     # TODO Enlogic PDUs don't have the ability to get IP or MAC addresses.
     # Need to revisit
 
@@ -1876,6 +1905,25 @@ class MccsSubrack(MccsBaseDevice[SubrackComponentManager]):
         """
         return json.dumps(self._hardware_attributes.get("subrackBoardInfo", None))
 
+    @staticmethod
+    def _sum_psu_values(values: Any) -> float | None:
+        """
+        Sum per-PSU values, ignoring PSUs that did not report.
+
+        :param values: the per-PSU values, or None.
+
+        :return: the sum of the reported values, or None if no PSU reported.
+        """
+        if values is None:
+            return None
+        # Hardware gives None for a missing value, and _component_state_changed
+        # turns None into NaN. Treat both as "not reported", so that one
+        # missing PSU still gives the total of the PSUs that do report.
+        array = np.array([np.nan if v is None else v for v in values], dtype=float)
+        if array.size == 0 or np.all(np.isnan(array)):
+            return None
+        return float(np.nansum(array))
+
     def _clear_hardware_attributes(self: MccsSubrack) -> None:
         self._hardware_attributes.clear()
         for signal_name in self._HEALTH_SIGNAL_MAP.values():
@@ -2035,6 +2083,16 @@ class MccsSubrack(MccsBaseDevice[SubrackComponentManager]):
                     )
             else:
                 special_update_method(value)
+
+        # Derive the PSU totals from the per-PSU values just stored.
+        if "power_supply_powers" in kwargs:
+            self.power_supply_power_total_signal = self._sum_psu_values(
+                self._hardware_attributes.get("powerSupplyPowers")
+            )
+        if "power_supply_currents" in kwargs:
+            self.power_supply_current_total_signal = self._sum_psu_values(
+                self._hardware_attributes.get("powerSupplyCurrents")
+            )
 
         tpm_power_state = None
         if power == PowerState.OFF:

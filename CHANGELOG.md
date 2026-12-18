@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* [THORN-827] Add `powerSupplyPowerTotal` and `powerSupplyCurrentTotal` (the sums over the PSUs) to health on MccsSubrack and MccsPrototypeSubrack. The chart sets their limits to warning 1200 W / alarm 2400 W and warning 100 A / alarm 200 A, so a load that one PSU could not carry alone is flagged. The per-PSU output power limits are unchanged.
 * [THORN-713] Added sphinx-last-updated-by-git and changelog to RtD
 
 ## 20.0.0

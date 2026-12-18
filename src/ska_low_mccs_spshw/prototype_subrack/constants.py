@@ -95,6 +95,8 @@ class DerivedKey(str, Enum):
     TPM_COUNT = "tpm_count"
     PSU1_LOAD = "psu1_load"
     PSU2_LOAD = "psu2_load"
+    POWER_SUPPLY_POWER_TOTAL = "power_supply_power_total"
+    POWER_SUPPLY_CURRENT_TOTAL = "power_supply_current_total"
 
 
 class ClientCommand(str, Enum):

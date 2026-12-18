@@ -741,3 +741,64 @@ class TestDerivedValues:  # pylint: disable=too-many-public-methods
 
         assert "psu1_load" not in values
         assert "psu2_load" not in values
+
+    # ----------------
+    # The power supply totals
+    # ----------------
+    @pytest.mark.parametrize(
+        ("readings", "expected"),
+        [
+            pytest.param([600.0, 300.0], 900.0, id="both supplies"),
+            pytest.param([600.0, None], 600.0, id="one supply None"),
+            pytest.param([math.nan, 300.0], 300.0, id="one supply nan"),
+            pytest.param([None, math.nan], None, id="no supply reports"),
+            pytest.param([], None, id="empty"),
+            pytest.param(None, None, id="unknown"),
+            pytest.param("", None, id="a string"),
+        ],
+    )
+    def test_psu_total(
+        self: TestDerivedValues,
+        readings: Any,
+        expected: Optional[float],
+    ) -> None:
+        """
+        The total must sum the supplies that report, and be unknown if none do.
+
+        :param readings: the reading of each supply.
+        :param expected: the total.
+        """
+        assert DerivedValues.psu_total(readings) == pytest.approx(expected)
+
+    def test_apply_reports_the_totals(
+        self: TestDerivedValues, logger: logging.Logger
+    ) -> None:
+        """
+        The power and current totals must come from the per supply reads.
+
+        :param logger: a logger.
+        """
+        values: dict[str, Any] = {
+            "power_supply_powers": [600.0, 300.0],
+            "power_supply_currents": [50.0, 25.0],
+        }
+
+        self._derived(logger).apply(values)
+
+        assert values["power_supply_power_total"] == pytest.approx(900.0)
+        assert values["power_supply_current_total"] == pytest.approx(75.0)
+
+    def test_a_busy_read_leaves_the_totals_out(
+        self: TestDerivedValues, logger: logging.Logger
+    ) -> None:
+        """
+        No total must be reported when the board was too busy to read it.
+
+        :param logger: a logger.
+        """
+        values: dict[str, Any] = {}
+
+        self._derived(logger).apply(values)
+
+        assert "power_supply_power_total" not in values
+        assert "power_supply_current_total" not in values

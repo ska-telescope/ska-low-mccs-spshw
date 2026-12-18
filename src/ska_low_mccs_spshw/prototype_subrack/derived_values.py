@@ -12,8 +12,9 @@ The subrack values that are computed rather than read from the board.
 ``tpm_currents``, ``tpm_powers`` and ``tpm_voltages`` pass through a noise
 filter. Both keep state between polls. ``psu_dead_count`` counts the power
 supplies that are fed but supplying nothing, ``tpm_count`` counts the occupied
-bays, and ``psu1_load`` and ``psu2_load`` give the load on each power supply.
-These keep no state.
+bays, ``psu1_load`` and ``psu2_load`` give the load on each power supply, and
+``power_supply_power_total`` and ``power_supply_current_total`` sum the power
+supply outputs. These keep no state.
 
 From API 1.8.0 the board does not report ``tpm_currents``, so they are derived
 from the TPM powers and voltages when the caller asks.
@@ -138,6 +139,14 @@ class DerivedValues:
                 values[power_supply_powers], values.get(HEALTH_STATUS_KEY)
             )
             values.update(zip(_PSU_LOAD_KEYS, loads))
+            values[DerivedKey.POWER_SUPPLY_POWER_TOTAL.value] = self.psu_total(
+                values[power_supply_powers]
+            )
+        power_supply_currents = ReadKey.POWER_SUPPLY_CURRENTS.value
+        if power_supply_currents in values:
+            values[DerivedKey.POWER_SUPPLY_CURRENT_TOTAL.value] = self.psu_total(
+                values[power_supply_currents]
+            )
         tpm_powers = ReadKey.TPM_POWERS.value
         tpm_voltages = ReadKey.TPM_VOLTAGES.value
         # Both keys are needed. The board can turn busy between the two reads,
@@ -250,6 +259,29 @@ class DerivedValues:
                 power = walk(health_status, ("psus", "power_out", psu))
             loads.append(None if power is None else float(power) / PSU_MAX_POWER)
         return loads
+
+    @staticmethod
+    def psu_total(values: Optional[list[Optional[float]]]) -> Optional[float]:
+        """
+        Sum a per power supply reading over the supplies that report it.
+
+        A supply that reads ``None`` or ``nan`` is left out, so one missing
+        supply still gives the total of the others.
+
+        :param values: the reading of each supply, or ``None`` when the board
+            could not say.
+
+        :return: the sum of the reported readings, or ``None`` when no supply
+            reports.
+        """
+        if not isinstance(values, list):
+            return None
+        known = [
+            float(value)
+            for value in values
+            if value is not None and not math.isnan(float(value))
+        ]
+        return sum(known) if known else None
 
     @staticmethod
     def count_dead_psus(health_status: Optional[dict]) -> Optional[int]:

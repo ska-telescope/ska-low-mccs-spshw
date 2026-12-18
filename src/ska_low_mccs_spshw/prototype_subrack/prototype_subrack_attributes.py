@@ -70,6 +70,8 @@ READ_KEY_TO_SIGNAL: Final[dict[str, str]] = {
     DerivedKey.TPM_COUNT.value: "_tpm_count",
     DerivedKey.PSU1_LOAD.value: "_psu1_load",
     DerivedKey.PSU2_LOAD.value: "_psu2_load",
+    DerivedKey.POWER_SUPPLY_POWER_TOTAL.value: "_power_supply_power_total",
+    DerivedKey.POWER_SUPPLY_CURRENT_TOTAL.value: "_power_supply_current_total",
     HEALTH_STATUS_KEY: "_health_status",
 }
 
@@ -188,6 +190,8 @@ _HEALTH_ATTRIBUTES_BEFORE_1_8_0: Final[tuple[str, ...]] = (
     "tpmPowers",
     "tpmVoltages",
     "psuDeadCount",
+    "powerSupplyPowerTotal",
+    "powerSupplyCurrentTotal",
     "internalVoltages1V1",
     "internalVoltages1V5",
     "internalVoltages2V5",
@@ -362,6 +366,11 @@ class SubrackAttributes:  # pylint: disable=too-few-public-methods
     _psu_dead_count: AttrSignal[int] = AttrSignal[int]()
     _psu1_load: AttrSignal[float] = AttrSignal[float]()
     _psu2_load: AttrSignal[float] = AttrSignal[float]()
+    # Totals across all PSUs. The sums show whether one PSU could carry the
+    # whole load, which per-PSU limits cannot, because the load split between
+    # the PSUs varies.
+    _power_supply_power_total: AttrSignal[float] = AttrSignal[float]()
+    _power_supply_current_total: AttrSignal[float] = AttrSignal[float]()
     _internal_voltages_powerin_min: AttrSignal[float] = AttrSignal[float]()
     _internal_voltages_powerin_max: AttrSignal[float] = AttrSignal[float]()
     _backplane_power_good: AttrSignal[bool] = AttrSignal[bool]()
@@ -919,6 +928,26 @@ class SubrackAttributes:  # pylint: disable=too-few-public-methods
         abs_change=0.001,
         archive_abs_change=0.001,
         doc="The load on PSU2, as a fraction of its maximum power.",
+    )
+
+    powerSupplyPowerTotal = attribute_from_signal(
+        _power_supply_power_total,
+        dtype="DevDouble",
+        abs_change=0.1,
+        archive_abs_change=0.1,
+        label="Power Supply Power Total",
+        unit="Watt",
+        doc="Sum of the output powers of all power supplies.",
+    )
+
+    powerSupplyCurrentTotal = attribute_from_signal(
+        _power_supply_current_total,
+        dtype="DevDouble",
+        abs_change=0.1,
+        archive_abs_change=0.1,
+        label="Power Supply Current Total",
+        unit="Ampere",
+        doc="Sum of the output currents of all power supplies.",
     )
 
     internalVoltagesPOWERINMIN = attribute_from_signal(

@@ -2373,9 +2373,11 @@ class SpsStation(MccsBaseDevice, SKAObsDevice):
         An antenna with no mapping is NaN.
 
         The readback is the delay table staged in each tile. It is published
-        once every tile with delays has read back the same set, so all of it
-        loads at one time. That load time is the timestamp, and it may still
-        be in the future. A tile with no readback is NaN.
+        once every tile with delays has read back the same set. A timed apply
+        loads the set on every tile at one time. An immediate apply loads it
+        on each tile up to half a second apart, and the delays are not moved
+        to a common time. The timestamp is the latest load time, and it may
+        still be in the future. A tile with no readback is NaN.
 
         :return: the last pointing delays received from HW, their timestamp,
             and their quality.

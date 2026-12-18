@@ -2407,6 +2407,59 @@ def test_pointing_delays_published_once_every_tile_matches(
     np.testing.assert_array_equal(call["call_kwargs"]["pointingdelays"], expected)
 
 
+def test_pointing_delays_published_for_immediate_apply(
+    station_component_manager: SpsStationComponentManager,
+    callbacks: MockCallableGroup,
+    num_tiles: int,
+) -> None:
+    """
+    Test that an immediate apply publishes, though each tile loads at its own time.
+
+    An immediate apply loads each tile at its own current frame, so the load
+    times of one set differ a little. The set is published with the latest
+    load time. A tile still on a set from seconds before holds it up.
+
+    :param station_component_manager: the SPS station component manager
+        under test
+    :param callbacks: dictionary of driver callbacks.
+    :param num_tiles: number of TPMs in the test.
+    """
+    assert num_tiles >= 2
+    _mark_tiles_established(station_component_manager, num_tiles)
+    old = np.full((48, 32), 1e-9)
+    new = np.full((48, 32), 3e-9)
+
+    def report(tile_id: int, delays: np.ndarray, load_time: float) -> None:
+        station_component_manager._on_tile_attribute_change(
+            tile_id,
+            "pointingDelays",
+            delays,
+            tango.AttrQuality.ATTR_VALID,
+            event_timestamp=load_time,
+        )
+
+    for tile_id in range(num_tiles):
+        report(tile_id, old, 1000.0)
+    for _ in range(num_tiles):
+        callbacks["component_state"].assert_call(
+            pointingdelaystimestamp=1000.0, pointingdelays=Anything
+        )
+
+    # Each tile loads the new set 10 ms after the one before.
+    new_load_times = [1005.0 + 0.01 * tile_id for tile_id in range(num_tiles)]
+    for tile_id, load_time in enumerate(new_load_times):
+        report(tile_id, new, load_time)
+    # Nothing is published while a tile is still on the old set.
+    call = callbacks["component_state"].assert_call(
+        pointingdelaystimestamp=new_load_times[-1], pointingdelays=Anything
+    )
+    expected = _expected_eep_pointing_delays(
+        station_component_manager._antenna_mapping,
+        {tile_id: new for tile_id in range(num_tiles)},
+    )
+    np.testing.assert_array_equal(call["call_kwargs"]["pointingdelays"], expected)
+
+
 def test_pointing_delays_round_trip_to_eep_order(
     station_component_manager: SpsStationComponentManager,
 ) -> None:

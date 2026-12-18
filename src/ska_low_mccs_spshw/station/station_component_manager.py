@@ -67,6 +67,13 @@ __all__ = ["SpsStationComponentManager"]
 _LMC_INTEGRATED_MODE_RETRY_DELAY = 0.1
 _LMC_INTEGRATED_MODE_RETRY_ATTEMPTS = 3
 
+# The largest spread, in seconds, of tile pointing delay load times that are
+# one delay set. A timed apply gives every tile the same load time. An
+# immediate apply gives each tile its own current frame plus a short delay, so
+# the load times differ by up to the tile hardware lock timeout (0.4 s). Delay
+# sets are applied further apart than this.
+_POINTING_DELAY_SET_LOAD_TIME_SPREAD = 0.5
+
 # The name of the task executor lane that AcquireDataForCalibration runs on. It
 # runs for minutes at a time and must not stop other commands - notably Scan -
 # from executing, so it does not share the general lane with them.
@@ -1923,18 +1930,25 @@ class SpsStationComponentManager(
                     attribute_value, dtype=float
                 )
                 self._hw_pointing_delays_load_time[logical_tile_id] = event_timestamp
-                # Publish only once every tile with delays is on the same set,
-                # so the readback is one set that loads at one time. A tile
-                # that has lost its delays has no load time, so it does not
-                # hold up the others.
-                load_times = {
+                # Publish only once every tile with delays is on the same set.
+                # The timestamp is the latest load time, when every tile runs
+                # the set. The delays are not moved to that time, so after an
+                # immediate apply a tile that loaded earlier is a little off.
+                # A tile that has lost its delays has no load time, so it does
+                # not hold up the others.
+                load_times = [
                     load_time
                     for load_time in self._hw_pointing_delays_load_time.values()
                     if load_time is not None
-                }
-                if len(load_times) == 1 and self._component_state_callback:
+                ]
+                if (
+                    load_times
+                    and max(load_times) - min(load_times)
+                    <= _POINTING_DELAY_SET_LOAD_TIME_SPREAD
+                    and self._component_state_callback
+                ):
                     self._component_state_callback(
-                        pointingdelaystimestamp=load_times.pop(),
+                        pointingdelaystimestamp=max(load_times),
                         pointingdelays=self._pointing_delays_to_eep_order(
                             self._hw_pointing_delays
                         ),

@@ -94,6 +94,7 @@ _ATTRIBUTE_MAP: Final = {
     "PPS_DELAY_CORRECTION": "pps_delay_correction",
     "IS_BEAMFORMER_RUNNING": "beamformer_running",
     "FPGA_REFERENCE_TIME": "fpga_reference_time",
+    "ACQUISITION_START_TIME": "acquisition_start_time",
     "PHASE_TERMINAL_COUNT": "phase_terminal_count",
     "PPS_DELAY": "pps_delay",
     "PPS_DRIFT": "pps_drift",
@@ -319,6 +320,9 @@ class TileComponentManager(
         self._firmware_name: str = ""
         self._fpga_current_frame: int = 0
         self.last_pointing_delays: list = [[0.0, 0.0] for _ in range(16)]
+        # True from writing pointing delays until they are applied. In that gap
+        # the delay table holds new delays but load_time still holds the old time.
+        self._pointing_delays_staged = False
         self.ddr_write_size: int = 0
         self._initialise_executing: bool = False
         self._poll_timeout: float = poll_timeout
@@ -621,6 +625,12 @@ class TileComponentManager(
                     lambda: self.formatted_fpga_reference_time,
                     publish=True,
                 )
+            case "ACQUISITION_START_TIME":
+                request = TileRequest(
+                    _ATTRIBUTE_MAP[request_spec],
+                    self._poll_acquisition_start_time,
+                    publish=True,
+                )
             case "TILE_BEAMFORMER_FRAME":
                 request = TileRequest(
                     _ATTRIBUTE_MAP[request_spec],
@@ -654,8 +664,8 @@ class TileComponentManager(
             case "POINTING_DELAYS":
                 request = TileRequest(
                     _ATTRIBUTE_MAP[request_spec],
-                    self._get_all_pointing_delays,
-                    publish=True,
+                    self._poll_pointing_delays,
+                    publish=False,
                 )
             case _:
                 message = f"Unrecognised poll request {repr(request_spec)}"
@@ -2258,6 +2268,22 @@ class TileComponentManager(
         ):
             return self.tile["fpga1.pps_manager.sync_time_val"]
 
+    def _poll_acquisition_start_time(self: TileComponentManager) -> str | None:
+        """
+        Read the time at which this tile started acquisition.
+
+        This is the firmware sync_time_actual_val register. It differs from
+        the FPGA reference time, which is the global sync time that the frame
+        count is referenced to.
+
+        :return: the acquisition start time in UTC format, or None if
+            acquisition has not started.
+        """
+        start_time = self.tile.get_acquisition_start_time()
+        if start_time is None:
+            return None
+        return self._tile_time.format_time_from_timestamp(start_time)
+
     @property
     def fpga_frame_time(self: TileComponentManager) -> str:
         """
@@ -3293,12 +3319,19 @@ class TileComponentManager(
         ):
             try:
                 self.tile.load_pointing_delay(load_frame)
+                self._pointing_delays_staged = False
             except Exception as e:  # pylint: disable=broad-except
                 self.logger.warning(f"TileComponentManager: Tile access failed: {e}")
                 return (
                     [ResultCode.FAILED],
                     ["TileComponentManager: Tile access failed"],
                 )
+            # Read the set back now, so the tile publishes every set it
+            # applies, however often the pointing loop applies them.
+            try:
+                self._poll_pointing_delays()
+            except Exception as e:  # pylint: disable=broad-except
+                self.logger.warning(f"Pointing delay readback failed: {e}")
         if load_frame == 0:
             timing_msg = "immediately"
         elif frames_until_switch is not None:
@@ -3343,6 +3376,7 @@ class TileComponentManager(
             if acquired:
                 try:
                     self.tile.set_pointing_delay(delay_array, beam_index)
+                    self._pointing_delays_staged = True
                 except Exception as e:  # pylint: disable=broad-except
                     self.logger.warning(
                         f"TileComponentManager: Tile access failed: {e}"
@@ -4759,6 +4793,34 @@ class TileComponentManager(
             raise_exception=True,
         ):
             return self.tile.read_all_live_calibration_coefficients()
+
+    def _poll_pointing_delays(self: TileComponentManager) -> None:
+        """
+        Read the pointing delays, and publish them with the time they load at.
+
+        It runs after each ApplyPointingDelays and once per poll cycle.
+        The firmware reads back the staged delay table, not the live delays.
+        Each set is valid from the load_time register, which becomes the
+        attribute timestamp. Nothing is read between LoadPointingDelays and
+        ApplyPointingDelays, as load_time then belongs to the previous set.
+        Nothing is published if the two FPGAs hold different load times, which
+        happens only after an interrupted load. Nor is a load frame of 0, which
+        means no delays have been loaded yet. When a pair is not published, the
+        attribute keeps the last pair that was.
+        """
+        if self._pointing_delays_staged:
+            return
+        load_frames = self.tile.get_pointing_delay_load_time()
+        if len(set(load_frames)) != 1 or load_frames[0] <= 0:
+            return
+        pointing_delays = self._get_all_pointing_delays()
+        self._update_attribute_callback(
+            pointing_delays=(
+                pointing_delays,
+                self._tile_time.timestamp_from_frame(load_frames[0]),
+                tango.AttrQuality.ATTR_VALID,
+            ),
+        )
 
     def _get_all_pointing_delays(
         self: TileComponentManager,

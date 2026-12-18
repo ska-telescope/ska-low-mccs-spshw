@@ -989,6 +989,47 @@ class TestStaticSimulator:  # pylint: disable=too-many-public-methods
         now = datetime.datetime.now(datetime.timezone.utc)
         assert abs((value - now).total_seconds()) < 10
 
+    def test_poll_acquisition_start_time(
+        self: TestStaticSimulator,
+        tile_component_manager: TileComponentManager,
+        tile_simulator: TileSimulator,
+    ) -> None:
+        """
+        Test that the acquisition start time is the time the tile started.
+
+        A global start time moves the FPGA reference time but not the
+        acquisition start time. Before acquisition starts the poll returns
+        None, so the attribute is invalid.
+
+        :param tile_component_manager: the tile_component_manager class
+            object under test.
+        :param tile_simulator: The tile simulator instance.
+        """
+        tile_simulator.connect()
+        assert tile_simulator.tpm is not None
+        channelizer_valid = [
+            f"fpga{fpga}.dsp_regfile.stream_status.channelizer_vld" for fpga in (1, 2)
+        ]
+
+        # The simulator only marks acquisition started once the sync time has
+        # passed, so a future sync time keeps it stopped.
+        tile_simulator.start_acquisition(start_time=int(time.time()) + 1000)
+        for register in channelizer_valid:
+            tile_simulator.tpm[register] = 0
+        assert tile_component_manager._poll_acquisition_start_time() is None
+
+        start_time = int(time.time()) - 100
+        global_start_time = start_time - 864
+        tile_simulator.start_acquisition(
+            start_time=start_time, delay=2, global_start_time=global_start_time
+        )
+        for register in channelizer_valid:
+            tile_simulator.tpm[register] = 1
+        assert tile_component_manager._poll_acquisition_start_time() == (
+            str_from_float_epoch_utc_time(start_time + 2)
+        )
+        assert tile_component_manager.fpga_reference_time == global_start_time
+
     @pytest.mark.parametrize(
         ("attribute_name", "initial_value", "values_to_write"),
         (
@@ -2482,6 +2523,65 @@ class TestStaticSimulator:  # pylint: disable=too-many-public-methods
         assert delays.shape == (48, 32)
         assert not np.isnan(delays).any()
         assert tile_simulator.get_all_pointing_delays.call_count == 1
+
+    def test_poll_pointing_delays_pairs_load_time(
+        self: TestStaticSimulator,
+        tile_component_manager: TileComponentManager,
+        tile_simulator: TileSimulator,
+    ) -> None:
+        """
+        Test that the pointing delay poll publishes the delays with their load time.
+
+        The load time is the attribute timestamp. A pair is only published when
+        the delays have been applied and both FPGAs agree. Otherwise nothing is
+        published, so the attribute keeps the last good pair.
+
+        :param tile_component_manager: The TileComponentManager instance.
+        :param tile_simulator: The tile simulator instance.
+        """
+        tile_simulator.connect()
+        tile_time = tile_component_manager._tile_time
+        tile_time.set_reference_time(int(time.time()))
+        published = unittest.mock.Mock()
+        tile_component_manager._update_attribute_callback = published
+
+        def poll() -> tuple[np.ndarray, float, tango.AttrQuality] | None:
+            published.reset_mock()
+            tile_component_manager._poll_pointing_delays()
+            if not published.called:
+                return None
+            assert list(published.call_args.kwargs) == ["pointing_delays"]
+            return published.call_args.kwargs["pointing_delays"]
+
+        # Nothing has been loaded yet.
+        assert poll() is None
+
+        # Delays written but not applied, so load_time is still the old time.
+        tile_component_manager.load_pointing_delays([[0.0, 0.0]] * 16, 0)
+        assert poll() is None
+
+        start_time = datetime.datetime.strftime(
+            datetime.datetime.fromtimestamp(time.time() + 2.5), RFC_FORMAT
+        )
+        published.reset_mock()
+        tile_component_manager.apply_pointing_delays(start_time)
+        # Applying the delays reads them back at once, and the poll reads the
+        # same pair.
+        load_frame = tile_time.frame_from_utc_time(start_time)
+        published.assert_called_once()
+        for reading in (published.call_args.kwargs["pointing_delays"], poll()):
+            assert reading is not None
+            delays, timestamp, quality = reading
+            assert delays.shape == (48, 32)
+            assert timestamp == pytest.approx(
+                tile_time.timestamp_from_frame(load_frame)
+            )
+            assert quality == tango.AttrQuality.ATTR_VALID
+
+        # The FPGAs disagree, so the pair cannot be trusted.
+        assert tile_simulator.tpm is not None
+        tile_simulator.tpm["fpga2.beamf_fd.load_time"] = load_frame + 1
+        assert poll() is None
 
     def test_start_beamformer(
         self: TestStaticSimulator,

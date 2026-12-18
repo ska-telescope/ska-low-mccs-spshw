@@ -67,6 +67,13 @@ __all__ = ["SpsStationComponentManager"]
 _LMC_INTEGRATED_MODE_RETRY_DELAY = 0.1
 _LMC_INTEGRATED_MODE_RETRY_ATTEMPTS = 3
 
+# The largest spread, in seconds, of tile pointing delay load times that are
+# one delay set. A timed apply gives every tile the same load time. An
+# immediate apply gives each tile its own current frame plus a short delay, so
+# the load times differ by up to the tile hardware lock timeout (0.4 s). Delay
+# sets are applied further apart than this.
+_POINTING_DELAY_SET_LOAD_TIME_SPREAD = 0.5
+
 # The name of the task executor lane that AcquireDataForCalibration runs on. It
 # runs for minutes at a time and must not stop other commands - notably Scan -
 # from executing, so it does not share the general lane with them.
@@ -238,7 +245,6 @@ class _TileProxy(DeviceComponentManager):
             "tileProgrammingState": self._on_attribute_change,
             "beamformerTable": self._on_attribute_change,
             "beamformerRegions": self._on_attribute_change,
-            "pointingDelays": self._on_attribute_change,
             "dsp_station_beamf_discarded_or_flagged_packet_count_fpga0": (
                 self._on_attribute_change
             ),
@@ -265,6 +271,10 @@ class _TileProxy(DeviceComponentManager):
             "cspRounding": self._on_attribute_change,
             "healthReport": self._on_attribute_change,
         }
+
+    def get_timestamped_change_event_callbacks(self) -> dict[str, Callable]:
+        # The tile stamps its pointing delays with the time they load at.
+        return {"pointingDelays": self._on_attribute_change}
 
     def _on_attribute_change(self, *args: Any, **kwargs: Any) -> None:
         self._attribute_changed_callback(self._logical_tile_id, *args, **kwargs)
@@ -810,7 +820,8 @@ class SpsStationComponentManager(
         self._static_delays: dict[int, np.ndarray] = {}
         self._preadu_levels: dict[int, np.ndarray] = {}
         self._hw_pointing_delays: dict[int, np.ndarray] = {}
-        self._pointing_delays_received: set[int] = set()
+        # The Unix time each tile's pointing delays load at, or None if unknown.
+        self._hw_pointing_delays_load_time: dict[int, Optional[float]] = {}
         # None until the tile has reported, or when its reading is INVALID.
         self._tile_admin_modes: dict[int, AdminMode | None] = {}
         self._tile_40g_packet_counts: dict[int, dict[str, Any] | None] = {}
@@ -1487,6 +1498,38 @@ class SpsStationComponentManager(
 
         return tile_delays
 
+    def _pointing_delays_to_eep_order(
+        self: SpsStationComponentManager,
+        tile_delays: dict[int, np.ndarray],
+    ) -> np.ndarray:
+        """
+        Reorder pointing delays read back from the tiles into EEP antenna order.
+
+        This is the inverse of _calculate_delays_per_tile. So the readback has
+        the same layout as the LoadPointingDelays argument, without the beam index.
+        Each row is a beam. Antenna eep owns columns 2*(eep-1) and 2*(eep-1)+1,
+        which hold its delay and delay rate. An antenna with no mapping, or whose
+        tile has not reported, is NaN.
+
+        :param tile_delays: the readback of each tile by logical ID.
+            Each has one row per beam and a delay and delay rate per TPM channel.
+
+        :return: the delays and delay rates in EEP antenna order.
+        """
+        # 48 beams. 256 antennas, each with a delay and a delay rate.
+        eep_delays = np.full((48, 2 * 256), np.nan)
+        for eep, mapping in self._antenna_mapping.items():
+            delays = tile_delays.get(mapping["tpm"])
+            if delays is None or not 1 <= eep <= 256:
+                continue
+            # Use the same channel as _calculate_delays_per_tile.
+            channel = mapping["tpm_y_channel"] // 2
+            column = 2 * (eep - 1)
+            eep_delays[:, column : column + 2] = np.asarray(delays)[
+                :, 2 * channel : 2 * channel + 2
+            ]
+        return eep_delays
+
     def start_communicating(self: SpsStationComponentManager) -> None:
         """Establish communication with the station components."""
         # Reset cached validation state so that tile events received after
@@ -1587,6 +1630,7 @@ class SpsStationComponentManager(
         attribute_name: str,
         attribute_value: Any,
         attribute_quality: tango.AttrQuality,
+        event_timestamp: Optional[float] = None,
     ) -> None:
         attribute_name = attribute_name.lower()
         if logical_tile_id not in self._tiles_established:
@@ -1608,7 +1652,9 @@ class SpsStationComponentManager(
                     "Ignoring!"
                 )
             return
-        self._update_tile_attribute(logical_tile_id, attribute_name, attribute_value)
+        self._update_tile_attribute(
+            logical_tile_id, attribute_name, attribute_value, event_timestamp
+        )
 
     def _invalidate_tile_attribute(
         self: SpsStationComponentManager,
@@ -1655,6 +1701,7 @@ class SpsStationComponentManager(
                 )
             case "pointingdelays":
                 self._hw_pointing_delays[logical_tile_id] = np.full((48, 32), np.nan)
+                self._hw_pointing_delays_load_time[logical_tile_id] = None
             case "tileprogrammingstate":
                 self._tile_programming_state[logical_tile_id] = "Unknown"
                 self._pps_delays_reported.discard(logical_tile_id)
@@ -1774,6 +1821,7 @@ class SpsStationComponentManager(
         logical_tile_id: int,
         attribute_name: str,
         attribute_value: Any,
+        event_timestamp: Optional[float] = None,
     ) -> None:
         """
         Update the station's cache from a valid tile attribute reading.
@@ -1781,6 +1829,8 @@ class SpsStationComponentManager(
         :param logical_tile_id: the logical id of the tile.
         :param attribute_name: the lower-cased tile attribute name.
         :param attribute_value: the new value.
+        :param event_timestamp: the attribute timestamp, for the attributes
+            that are subscribed with one.
         """
         match attribute_name:
             case "healthreport":
@@ -1876,14 +1926,33 @@ class SpsStationComponentManager(
                             beamformerRegions=attribute_value
                         )
             case "pointingdelays":
-                self._hw_pointing_delays[logical_tile_id] = attribute_value
-                self._pointing_delays_received.add(logical_tile_id)
-                if len(self._pointing_delays_received) == len(self._tile_proxies):
-                    if self._component_state_callback:
-                        self._component_state_callback(
-                            pointingdelays=self._hw_pointing_delays.copy()
-                        )
-                    self._pointing_delays_received.clear()
+                self._hw_pointing_delays[logical_tile_id] = np.asarray(
+                    attribute_value, dtype=float
+                )
+                self._hw_pointing_delays_load_time[logical_tile_id] = event_timestamp
+                # Publish only once every tile with delays is on the same set.
+                # The timestamp is the latest load time, when every tile runs
+                # the set. The delays are not moved to that time, so after an
+                # immediate apply a tile that loaded earlier is a little off.
+                # A tile that has lost its delays has no load time, so it does
+                # not hold up the others.
+                load_times = [
+                    load_time
+                    for load_time in self._hw_pointing_delays_load_time.values()
+                    if load_time is not None
+                ]
+                if (
+                    load_times
+                    and max(load_times) - min(load_times)
+                    <= _POINTING_DELAY_SET_LOAD_TIME_SPREAD
+                    and self._component_state_callback
+                ):
+                    self._component_state_callback(
+                        pointingdelaystimestamp=max(load_times),
+                        pointingdelays=self._pointing_delays_to_eep_order(
+                            self._hw_pointing_delays
+                        ),
+                    )
             case "adminmode":
                 self._tile_admin_modes[logical_tile_id] = AdminMode(attribute_value)
                 self._validate_beamformer_daisy_chain()

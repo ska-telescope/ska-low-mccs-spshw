@@ -81,7 +81,7 @@ BOARD_INFO_1_6_0 = {"SMM": {"bios": "v1.6.0"}}
 BOARD_INFO_1_8_0 = {"SMM": {"bios": "v1.8.0"}}
 
 # The health info the base device starts with, before any health report.
-BASE_HEALTH_INFO = ("Device implementation has not provided a health report",)
+BASE_HEALTH_INFO = ("Health is not yet known.",)
 
 # Distinguishes "the test did not say" from "the test said there was none".
 _UNSET: Any = object()
@@ -674,7 +674,7 @@ def subscribed_device_fixture(
             change_event_callbacks[attribute_name],
         )
     change_event_callbacks["state"].assert_change_event(DevState.DISABLE)
-    change_event_callbacks["healthState"].assert_change_event(HealthState.FAILED)
+    change_event_callbacks["healthState"].assert_change_event(HealthState.UNKNOWN)
     change_event_callbacks["healthInfo"].assert_change_event(BASE_HEALTH_INFO)
     return subrack_device
 
